@@ -35,7 +35,7 @@ class Notas
 
         if ($texto === '') {
             throw ValidationException::withMessages([
-                'notaTexto' => 'Escribe qué pasó: la foto sola no dice por qué se sacó.',
+                'notaTexto' => 'Describe la situación o el objeto: la foto sola no dice por qué se sacó.',
             ]);
         }
 
@@ -105,9 +105,33 @@ class Notas
         return Nota::query()
             ->where('persona_id', $id)
             ->where('created_at', '>=', now()->subHours($horas))
+            ->whereNull('quitada_en')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
+    }
+
+    /**
+     * Quita la nota de la puerta: deja de salir en la ficha, pero NO se borra. En el histórico del
+     * registro sigue entera, con quién la quitó y cuándo.
+     */
+    public function quitarDeLaPuerta(Nota $nota): void
+    {
+        if ($nota->estaQuitada()) {
+            return;
+        }
+
+        $nota->forceFill([
+            'quitada_en' => now(),
+            'quitada_usuario_id' => auth()->id(),
+            'quitada_usuario_nombre' => auth()->user()?->nombre ?? auth()->user()?->usuario,
+        ])->save();
+
+        app(Auditoria::class)->anota(
+            Auditoria::QUITO_NOTA,
+            $nota->persona?->cedulaCompleta(),
+            Str::limit($nota->texto, 120),
+        );
     }
 
     public function cuantasDe(Persona|int $persona): int

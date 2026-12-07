@@ -88,6 +88,9 @@ class Auditoria
     /** Una nota de la puerta sobre una persona. La nota ya guarda su autor; esto la pone en la línea de tiempo. */
     public const ANOTO_NOTA = 'anoto-nota';
 
+    /** Quitó una nota de la puerta antes de tiempo. No la borra: sigue en el histórico. */
+    public const QUITO_NOTA = 'quito-nota';
+
     /** La acción, en frase, para la pantalla. */
     public const ETIQUETAS = [
         self::INGRESO_CORRECTO => 'Entró al sistema',
@@ -121,6 +124,7 @@ class Auditoria
         self::CERRO_OLVIDO => 'Cerró una salida que faltaba',
         self::SILENCIO_ALERTA => 'Silenció un aviso',
         self::ANOTO_NOTA => 'Anotó una nota sobre alguien',
+        self::QUITO_NOTA => 'Quitó una nota de la puerta',
     ];
 
     /**

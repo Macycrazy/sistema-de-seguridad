@@ -82,6 +82,12 @@
                             <p class="mt-0.5 font-mono text-[11px] text-slate-500">
                                 {{ $nota->created_at->format('d/m/Y h:i a') }} · {{ $nota->autor() }}
                             </p>
+                            @if ($nota->estaQuitada())
+                                <p class="mt-0.5 font-mono text-[11px] text-slate-400">
+                                    Quitada de la puerta el {{ $nota->quitada_en->format('d/m/Y h:i a') }}
+                                    · {{ $nota->quitada_usuario_nombre ?: 'Sin usuario' }}
+                                </p>
+                            @endif
                         </div>
                     </li>
                 @endforeach

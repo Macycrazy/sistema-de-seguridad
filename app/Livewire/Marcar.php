@@ -1314,6 +1314,29 @@ class Marcar extends Component
         $this->escribiendoNota = true;
     }
 
+    /**
+     * Quita una nota de la puerta antes de que venza («ya se revisó la caja»). No la borra: sigue
+     * en el histórico del registro con quién la quitó.
+     */
+    public function quitarNota(int $notaId): void
+    {
+        if (! auth()->user()?->can('anotar-notas')) {
+            return;
+        }
+
+        // Solo una nota de quien está en pantalla: el id viene del navegador.
+        $nota = Nota::where('id', $notaId)->where('persona_id', $this->personaId)->first();
+
+        if (! $nota) {
+            return;
+        }
+
+        app(Notas::class)->quitarDeLaPuerta($nota);
+        unset($this->notas);
+
+        $this->confirmacion = 'Nota quitada de la puerta. Sigue en el histórico del registro.';
+    }
+
     /** Cierra el recuadro y tira lo escrito. Es el «me equivoqué de persona». */
     public function descartarNota(): void
     {
@@ -1377,7 +1400,7 @@ class Marcar extends Component
                 // 12 MB: lo que pesa la foto de un teléfono sin achicar, si el navegador no pudo.
                 'notaFoto' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:12288'],
             ], [
-                'notaTexto.required' => 'Escribe qué pasó: la foto sola no dice por qué se sacó.',
+                'notaTexto.required' => 'Describe la situación o el objeto: la foto sola no dice por qué se sacó.',
                 'notaTexto.max' => 'La nota no puede pasar de '.Nota::MAXIMO_TEXTO.' caracteres.',
                 'notaFoto.image' => 'Eso no es una foto.',
                 'notaFoto.mimes' => 'La foto tiene que ser JPG, PNG o WebP.',

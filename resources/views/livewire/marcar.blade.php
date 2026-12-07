@@ -674,7 +674,22 @@
                                             {{ $nota->created_at->isToday() ? 'Hoy' : $nota->created_at->format('d/m/Y') }}
                                             · {{ $nota->created_at->format('h:i a') }} · {{ $nota->autor() }}
                                         </p>
+                                        {{-- Hasta cuándo la va a tener a la vista. Después solo queda en el histórico. --}}
+                                        <p class="mt-0.5 text-[11px] font-semibold text-invitado">
+                                            Se deja de ver aquí en {{ $nota->tiempoEnLaPuerta($this->horasDeNotas) }}
+                                        </p>
                                     </div>
+                                    {{-- Quitarla de la puerta antes de tiempo. No se borra: sigue en el
+                                         histórico con quién la quitó. --}}
+                                    @can('anotar-notas')
+                                        <x-boton variante="secundario" tamano="chico" class="ml-auto shrink-0 self-start"
+                                                 wire:click="quitarNota({{ $nota->id }})"
+                                                 data-confirmar="La nota deja de verse en la puerta, pero queda en el histórico del registro con tu nombre."
+                                                 data-confirmar-titulo="¿Quitar la nota?"
+                                                 data-confirmar-aceptar="Sí, quitar">
+                                            Quitar
+                                        </x-boton>
+                                    @endcan
                                 </li>
                             @endforeach
                         </ul>
@@ -701,13 +716,13 @@
                     @else
                         <div class="rounded border border-slate-300 p-4" x-data="fotoDeNota($wire)">
                             <label for="nota-texto" class="font-mono text-xs font-bold uppercase tracking-widest text-slate-500">
-                                ¿Qué pasó?
+                                Situación particular, objeto ingresado, etc.
                             </label>
                             <textarea id="nota-texto"
                                       wire:model="notaTexto"
                                       rows="3"
                                       maxlength="{{ \App\Models\Nota::MAXIMO_TEXTO }}"
-                                      placeholder="Ej.: trajo una caja grande; se le pidió la cédula y se le sacó foto."
+                                      placeholder="Ej.: ingresó con una caja grande / una laptop; llegó sin carnet; viene a retirar un equipo…"
                                       @class([
                                           'mt-2 block w-full rounded border px-3 py-2.5 text-sm focus:outline-none focus:ring-2',
                                           'border-alto focus:ring-alto/30' => $errors->has('notaTexto'),

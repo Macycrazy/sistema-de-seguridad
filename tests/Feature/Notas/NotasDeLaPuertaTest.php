@@ -211,9 +211,9 @@ class NotasDeLaPuertaTest extends TestCase
 
         $this->enLaPuerta()
             ->assertSee('Añadir nota')
-            ->assertDontSee('¿Qué pasó?')
+            ->assertDontSee('Situación particular, objeto ingresado')
             ->call('abrirNota')
-            ->assertSee('¿Qué pasó?')
+            ->assertSee('Situación particular, objeto ingresado')
             // Sacarla en el momento, o una que ya se tomó antes.
             ->assertSee('Sacar foto')
             ->assertSee('Elegir de la galería');
@@ -259,5 +259,55 @@ class NotasDeLaPuertaTest extends TestCase
             ->set('horasNotas', 0)
             ->call('guardarHorasNotas')
             ->assertHasErrors('horasNotas');
+    }
+
+    public function test_cada_nota_dice_cuanto_le_queda_en_la_puerta(): void
+    {
+        $this->freezeTime();
+        $persona = $this->trabajador();
+        $nota = Nota::create(['persona_id' => $persona->id, 'texto' => 'Trajo una caja', 'usuario_nombre' => 'X']);
+        // Hace 8 h 40 min: con el plazo de 12 h le quedan 3 h 20 min.
+        $nota->forceFill(['created_at' => now()->subHours(8)->subMinutes(40)])->save();
+
+        $this->enLaPuerta()->assertSee('Se deja de ver aquí en 3 h 20 min');
+
+        $this->assertSame('45 min', $nota->forceFill(['created_at' => now()->subHours(11)->subMinutes(15)])->tiempoEnLaPuerta(12));
+        $this->assertSame('12 h', $nota->forceFill(['created_at' => now()])->tiempoEnLaPuerta(12));
+    }
+
+    public function test_quitar_una_nota_la_saca_de_la_puerta_pero_no_la_borra(): void
+    {
+        $persona = $this->trabajador();
+        $nota = Nota::create(['persona_id' => $persona->id, 'texto' => 'Trajo una caja', 'usuario_nombre' => 'X']);
+
+        $this->enLaPuerta()
+            ->assertSee('Trajo una caja')
+            ->call('quitarNota', $nota->id)
+            ->assertDontSee('Se deja de ver aquí')
+            ->assertSee('Tiene 1 nota anterior');
+
+        $nota->refresh();
+        $this->assertNotNull($nota->quitada_en);
+        $this->assertSame('Pedro Guardia', $nota->quitada_usuario_nombre);
+        $this->assertSame(1, Nota::count());
+        $this->assertTrue(Bitacora::where('accion', Auditoria::QUITO_NOTA)->exists());
+
+        // En el histórico sigue, y dice quién la quitó.
+        $this->actingAs(User::factory()->create(['rol' => Rol::administrador()]));
+        Livewire::test(RegistroDelDia::class)
+            ->call('abrirPanel', (string) $persona->id)
+            ->assertSee('Trajo una caja')
+            ->assertSee('Quitada de la puerta');
+    }
+
+    public function test_no_se_puede_quitar_la_nota_de_otra_persona(): void
+    {
+        $this->trabajador();
+        $otra = Persona::create(['cedula' => '87654321', 'tipo' => Persona::TRABAJADOR, 'nombre' => 'Luis', 'activo' => true]);
+        $nota = Nota::create(['persona_id' => $otra->id, 'texto' => 'Bolso', 'usuario_nombre' => 'X']);
+
+        $this->enLaPuerta()->call('quitarNota', $nota->id);
+
+        $this->assertNull($nota->refresh()->quitada_en);
     }
 }
