@@ -213,7 +213,10 @@ class NotasDeLaPuertaTest extends TestCase
             ->assertSee('Añadir nota')
             ->assertDontSee('¿Qué pasó?')
             ->call('abrirNota')
-            ->assertSee('¿Qué pasó?');
+            ->assertSee('¿Qué pasó?')
+            // Sacarla en el momento, o una que ya se tomó antes.
+            ->assertSee('Sacar foto')
+            ->assertSee('Elegir de la galería');
     }
 
     public function test_pasado_el_plazo_la_nota_ya_no_sale_en_la_puerta_pero_sigue_en_el_historico(): void

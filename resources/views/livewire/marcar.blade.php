@@ -717,8 +717,11 @@
                                 <p class="mt-1 text-sm font-semibold text-alto">{{ $message }}</p>
                             @enderror
 
-                            {{-- La foto: el «capture» abre directo la cámara trasera del teléfono.
-                                 En una computadora abre el selector de archivos, que también sirve. --}}
+                            {{-- La foto: sacarla en el momento, o elegir una que ya está en el teléfono.
+                                 Las dos, porque a veces la foto ya se tomó antes —al llegar, con la
+                                 persona aún en la puerta— y no se le va a pedir a nadie que vuelva a
+                                 bajar lo que trae para repetirla. «capture» abre directo la cámara
+                                 trasera; sin él, el teléfono ofrece la galería. --}}
                             <div class="mt-3 flex flex-wrap items-center gap-3">
                                 @if ($notaFoto && method_exists($notaFoto, 'isPreviewable') && $notaFoto->isPreviewable())
                                     <img src="{{ $notaFoto->temporaryUrl() }}" alt="La foto que se va a guardar"
@@ -727,14 +730,23 @@
                                         Quitar la foto
                                     </x-boton>
                                 @else
-                                    <label class="inline-flex cursor-pointer items-center justify-center gap-2 rounded border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold tracking-wide text-slate-700 hover:bg-slate-50"
-                                           x-bind:class="subiendo && 'pointer-events-none opacity-50'">
+                                    @php
+                                        $botonFoto = 'inline-flex cursor-pointer items-center justify-center gap-2 rounded border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold tracking-wide text-slate-700 hover:bg-slate-50';
+                                    @endphp
+                                    <span x-show="subiendo" x-cloak class="text-sm font-semibold text-slate-600">
+                                        Subiendo la foto… <span x-text="progreso"></span>%
+                                    </span>
+                                    <label class="{{ $botonFoto }}" x-show="! subiendo">
                                         <input type="file" accept="image/*" capture="environment" class="sr-only"
                                                x-on:change="elegir($event)">
-                                        <span x-show="! subiendo">Sacar foto</span>
-                                        <span x-show="subiendo" x-cloak>Subiendo… <span x-text="progreso"></span>%</span>
+                                        Sacar foto
                                     </label>
-                                    <span class="text-xs text-slate-500">Opcional.</span>
+                                    <label class="{{ $botonFoto }}" x-show="! subiendo">
+                                        <input type="file" accept="image/*" class="sr-only"
+                                               x-on:change="elegir($event)">
+                                        Elegir de la galería
+                                    </label>
+                                    <span class="text-xs text-slate-500" x-show="! subiendo">Opcional.</span>
                                 @endif
                             </div>
                             <p x-show="error" x-text="error" x-cloak class="mt-1 text-sm font-semibold text-alto"></p>
