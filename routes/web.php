@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\FotoNotaController;
 use App\Http\Controllers\FotoPersonaController;
 use App\Http\Controllers\SalirController;
 use App\Services\Administracion\Inventario;
@@ -52,6 +53,9 @@ Route::middleware('auth')->group(function () {
     // propio controlador —con el gate «ver-foto»—, porque también hay que mirar de QUIÉN es la
     // foto, y eso una ruta no lo sabe.
     Route::get('/personas/{persona}/foto', FotoPersonaController::class)->name('persona.foto');
+
+    // La foto de una nota de la puerta («trajo una caja»). El permiso lo revisa el controlador.
+    Route::get('/notas/{nota}/foto', FotoNotaController::class)->name('nota.foto');
 
     /*
      * De aquí para abajo se pide un PERMISO, no un rol. Quién tiene cada permiso sale de la tabla

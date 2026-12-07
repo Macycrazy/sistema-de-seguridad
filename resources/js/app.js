@@ -11,6 +11,7 @@
  */
 import { controlesDeCamara } from './camara.js';
 import { instalarConfirmaciones } from './confirmar.js';
+import { fotoDeNota } from './foto-nota.js';
 import { indiceDeRostros, muestrasDeRostro, rostroEnLaPuerta } from './rostros.js';
 
 // El «¿seguro?» del sistema, en vez del cuadro del navegador. Se engancha ya, sin esperar a
@@ -22,6 +23,9 @@ document.addEventListener('alpine:init', () => {
     window.Alpine.data('indiceDeRostros', indiceDeRostros);
     window.Alpine.data('rostroEnLaPuerta', rostroEnLaPuerta);
     window.Alpine.data('muestrasDeRostro', muestrasDeRostro);
+
+    // La foto de una nota de la puerta, achicada en el teléfono antes de subir: ver foto-nota.js.
+    window.Alpine.data('fotoDeNota', fotoDeNota);
 
     window.Alpine.data('escanerCarnet', (wire) => ({
         // Linterna, zoom, cambiar de cámara y enfocar al tocar: viven en camara.js, y de ahí los

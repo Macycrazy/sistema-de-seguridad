@@ -61,6 +61,33 @@
             </p>
         @endif
 
+        {{-- Lo que la puerta anotó de esta persona, todas las notas, la más nueva arriba. --}}
+        @if ($this->notasDelPanel->isNotEmpty())
+            <h3 class="mt-5 border-t border-slate-200 pt-4 font-mono text-xs font-semibold uppercase tracking-widest text-invitado">
+                Notas de la puerta ({{ $this->notasDelPanel->count() }})
+            </h3>
+
+            <ul class="mt-3 max-h-72 divide-y divide-slate-100 overflow-y-auto">
+                @foreach ($this->notasDelPanel as $nota)
+                    <li wire:key="nota-panel-{{ $nota->id }}" class="flex gap-3 py-2">
+                        @if ($nota->tieneFoto())
+                            <a href="{{ route('nota.foto', $nota) }}" target="_blank" rel="noopener" class="shrink-0"
+                               aria-label="Ver la foto de la nota en grande">
+                                <img src="{{ route('nota.foto', $nota) }}" alt="Foto de la nota" loading="lazy"
+                                     class="h-14 w-14 rounded object-cover ring-1 ring-slate-200">
+                            </a>
+                        @endif
+                        <div class="min-w-0">
+                            <p class="whitespace-pre-line break-words text-sm text-slate-800">{{ $nota->texto }}</p>
+                            <p class="mt-0.5 font-mono text-[11px] text-slate-500">
+                                {{ $nota->created_at->format('d/m/Y h:i a') }} · {{ $nota->autor() }}
+                            </p>
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+
         <h3 class="mt-5 border-t border-slate-200 pt-4 font-mono text-xs font-semibold uppercase tracking-widest text-slate-500">
             Histórico
         </h3>

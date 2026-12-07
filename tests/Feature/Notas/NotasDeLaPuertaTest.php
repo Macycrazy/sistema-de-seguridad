@@ -1,0 +1,206 @@
+<?php
+
+namespace Tests\Feature\Notas;
+
+use App\Livewire\Marcar;
+use App\Livewire\Registro\RegistroDelDia;
+use App\Models\Bitacora;
+use App\Models\Movimiento;
+use App\Models\Nota;
+use App\Models\Persona;
+use App\Models\User;
+use App\Services\Auditoria\Auditoria;
+use App\Services\Permisos;
+use App\Usuarios\Permiso;
+use App\Usuarios\Rol;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/**
+ * Las notas de la puerta: el vigilante anota «trajo una caja», con foto si la saca, queda guardado
+ * con su autor, y lo ve el que esté en la puerta cuando esa persona vuelva a aparecer.
+ */
+class NotasDeLaPuertaTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $vigilante;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('local');
+
+        $this->vigilante = User::factory()->create(['rol' => Rol::vigilante(), 'nombre' => 'Pedro Guardia']);
+        $this->actingAs($this->vigilante);
+    }
+
+    private function trabajador(): Persona
+    {
+        return Persona::create([
+            'cedula' => '12345678',
+            'tipo' => Persona::TRABAJADOR,
+            'nombre' => 'Ana Rodríguez Peña',
+            'dependencia' => 'Recursos Humanos',
+            'activo' => true,
+        ]);
+    }
+
+    /** Un PNG de verdad de 1×1. No se usa fake()->image() porque necesita GD, y GD no está en todas las máquinas. */
+    private function foto(): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent(
+            'caja.png',
+            base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='),
+        );
+    }
+
+    private function enLaPuerta(): Testable
+    {
+        return Livewire::test(Marcar::class)->set('cedula', '12345678')->call('buscar');
+    }
+
+    public function test_el_vigilante_anota_una_nota_con_foto_sin_marcar_nada(): void
+    {
+        $persona = $this->trabajador();
+
+        $this->enLaPuerta()
+            ->call('abrirNota')
+            ->set('notaTexto', 'Trajo una caja grande')
+            ->set('notaFoto', $this->foto())
+            ->call('guardarNota')
+            ->assertHasNoErrors()
+            ->assertSet('notaTexto', '')
+            ->assertSet('escribiendoNota', false)
+            ->assertSee('Trajo una caja grande');
+
+        $nota = Nota::sole();
+        $this->assertSame($persona->id, $nota->persona_id);
+        $this->assertSame($this->vigilante->id, $nota->usuario_id);
+        $this->assertSame('Pedro Guardia', $nota->usuario_nombre);
+        $this->assertNull($nota->movimiento_id);
+        Storage::disk('local')->assertExists($nota->foto_ruta);
+        $this->assertStringStartsWith(Nota::CARPETA_FOTOS.'/', $nota->foto_ruta);
+
+        // Anotar no es marcar.
+        $this->assertSame(0, Movimiento::count());
+
+        $this->assertTrue(Bitacora::where('accion', Auditoria::ANOTO_NOTA)->exists());
+    }
+
+    public function test_la_nota_escrita_se_guarda_con_el_marcaje_aunque_no_se_pulse_su_boton(): void
+    {
+        $this->trabajador();
+
+        $this->enLaPuerta()
+            ->call('abrirNota')
+            ->set('notaTexto', 'Trajo una caja')
+            ->call('marcarEntrada')
+            ->assertHasNoErrors()
+            ->assertSee('nota guardada');
+
+        $movimiento = Movimiento::sole();
+        $this->assertSame($movimiento->id, Nota::sole()->movimiento_id);
+    }
+
+    public function test_una_foto_sin_texto_no_se_guarda_y_tampoco_se_marca(): void
+    {
+        $this->trabajador();
+
+        $this->enLaPuerta()
+            ->call('abrirNota')
+            ->set('notaFoto', $this->foto())
+            ->call('marcarEntrada')
+            ->assertHasErrors('notaTexto');
+
+        // Se avisa ANTES de marcar: después ya no se podría corregir y volver a pulsar.
+        $this->assertSame(0, Movimiento::count());
+        $this->assertSame(0, Nota::count());
+    }
+
+    public function test_un_archivo_que_no_es_imagen_se_rechaza(): void
+    {
+        $this->trabajador();
+
+        $this->enLaPuerta()
+            ->call('abrirNota')
+            ->set('notaTexto', 'Trajo una caja')
+            ->set('notaFoto', UploadedFile::fake()->create('virus.php', 10, 'application/x-php'))
+            ->call('guardarNota')
+            ->assertHasErrors('notaFoto');
+
+        $this->assertSame(0, Nota::count());
+    }
+
+    public function test_quien_vuelve_a_aparecer_trae_sus_notas_a_la_vista(): void
+    {
+        $persona = $this->trabajador();
+        Nota::create(['persona_id' => $persona->id, 'texto' => 'Trajo una caja: revisar al salir', 'usuario_nombre' => 'Otro guardia']);
+
+        $this->enLaPuerta()
+            ->assertSee('Notas de la puerta (1)')
+            ->assertSee('Trajo una caja: revisar al salir')
+            ->assertSee('Otro guardia');
+    }
+
+    public function test_la_nota_a_medio_escribir_no_se_pega_a_la_siguiente_persona(): void
+    {
+        $this->trabajador();
+        Persona::create(['cedula' => '87654321', 'tipo' => Persona::TRABAJADOR, 'nombre' => 'Luis', 'activo' => true]);
+
+        $this->enLaPuerta()
+            ->call('abrirNota')
+            ->set('notaTexto', 'Trajo una caja')
+            ->set('cedula', '87654321')
+            ->call('buscar')
+            ->assertSet('notaTexto', '')
+            ->assertSet('escribiendoNota', false);
+    }
+
+    public function test_sin_permiso_de_anotar_no_hay_boton_ni_se_guarda(): void
+    {
+        $this->trabajador();
+        app(Permisos::class)->guardar(
+            Rol::vigilante(),
+            array_values(array_filter(Permiso::cases(), fn ($p) => ! in_array($p, [Permiso::ANOTAR_NOTAS, Permiso::VER_NOTAS], true))),
+            User::factory()->create(['rol' => Rol::administrador()]),
+        );
+
+        $this->enLaPuerta()
+            ->assertDontSee('Anotar algo sobre esta persona')
+            ->set('notaTexto', 'Trajo una caja')
+            ->call('guardarNota')
+            ->assertHasErrors('notaTexto');
+
+        $this->assertSame(0, Nota::count());
+    }
+
+    public function test_la_foto_de_la_nota_sale_solo_por_su_ruta_y_con_permiso(): void
+    {
+        $persona = $this->trabajador();
+        Storage::disk('local')->put('notas/x.jpg', 'bytes');
+        $nota = Nota::create(['persona_id' => $persona->id, 'texto' => 'Caja', 'foto_ruta' => 'notas/x.jpg']);
+
+        $this->get(route('nota.foto', $nota))->assertOk();
+
+        auth()->logout();
+        $this->get(route('nota.foto', $nota))->assertRedirect();
+    }
+
+    public function test_el_historico_del_registro_muestra_las_notas(): void
+    {
+        $this->actingAs(User::factory()->create(['rol' => Rol::administrador()]));
+        $persona = $this->trabajador();
+        Nota::create(['persona_id' => $persona->id, 'texto' => 'Trajo una caja', 'usuario_nombre' => 'Pedro Guardia']);
+
+        Livewire::test(RegistroDelDia::class)
+            ->call('abrirPanel', (string) $persona->id)
+            ->assertSee('Notas de la puerta (1)')
+            ->assertSee('Trajo una caja');
+    }
+}

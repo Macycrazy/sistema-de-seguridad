@@ -1,0 +1,121 @@
+<?php
+
+namespace App\Services\Notas;
+
+use App\Models\Movimiento;
+use App\Models\Nota;
+use App\Models\Persona;
+use App\Services\Auditoria\Auditoria;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Las notas de la puerta sobre una persona.
+ *
+ * El caso que las trajo: alguien llega con una caja, el vigilante le pide la cédula y le saca una
+ * foto. Eso tiene que quedar guardado —quién, cuándo, qué traía y quién lo anotó— y tiene que verlo
+ * el que esté en la puerta cuando esa persona salga.
+ *
+ * Solo se añaden. Una nota de seguridad que se puede cambiar después no prueba nada.
+ */
+class Notas
+{
+    /**
+     * Deja una nota sobre la persona, con su foto si la hay.
+     *
+     * @throws ValidationException si el texto viene vacío o es demasiado largo.
+     */
+    public function anotar(Persona $persona, string $texto, ?UploadedFile $foto = null, ?Movimiento $movimiento = null): Nota
+    {
+        $texto = trim($texto);
+
+        if ($texto === '') {
+            throw ValidationException::withMessages([
+                'notaTexto' => 'Escribe qué pasó: la foto sola no dice por qué se sacó.',
+            ]);
+        }
+
+        if (mb_strlen($texto) > Nota::MAXIMO_TEXTO) {
+            throw ValidationException::withMessages([
+                'notaTexto' => 'La nota no puede pasar de '.Nota::MAXIMO_TEXTO.' caracteres.',
+            ]);
+        }
+
+        // La foto se escribe ANTES de la fila, y si la fila falla se borra: así no queda ni una
+        // nota que apunta a una foto que no está, ni una foto suelta que no es de nadie.
+        $ruta = $foto ? $this->guardarFoto($foto, $persona) : null;
+
+        try {
+            $nota = DB::transaction(fn () => Nota::create([
+                'persona_id' => $persona->id,
+                'movimiento_id' => $movimiento?->id,
+                'texto' => $texto,
+                'foto_ruta' => $ruta,
+                'usuario_id' => auth()->id(),
+                'usuario_nombre' => auth()->user()?->nombre ?? auth()->user()?->usuario,
+            ]));
+        } catch (\Throwable $e) {
+            if ($ruta !== null) {
+                Storage::disk('local')->delete($ruta);
+            }
+
+            throw $e;
+        }
+
+        app(Auditoria::class)->anota(
+            Auditoria::ANOTO_NOTA,
+            $persona->cedulaCompleta(),
+            Str::limit($texto, 120).($ruta ? ' · con foto' : ''),
+        );
+
+        return $nota;
+    }
+
+    /**
+     * Las notas de una persona, la más nueva primero.
+     *
+     * @return Collection<int, Nota>
+     */
+    public function de(Persona|int $persona, ?int $limite = null): Collection
+    {
+        $id = $persona instanceof Persona ? $persona->id : $persona;
+
+        return Nota::query()
+            ->where('persona_id', $id)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->when($limite, fn ($q) => $q->limit($limite))
+            ->get();
+    }
+
+    public function cuantasDe(Persona|int $persona): int
+    {
+        $id = $persona instanceof Persona ? $persona->id : $persona;
+
+        return Nota::where('persona_id', $id)->count();
+    }
+
+    /**
+     * La extensión sale del CONTENIDO del archivo, no del nombre que trae: un «caja.jpg» que por
+     * dentro es otra cosa no se guarda como imagen. Lo que no es imagen ya lo frena la validación.
+     */
+    private function guardarFoto(UploadedFile $foto, Persona $persona): string
+    {
+        $extension = match ($foto->getMimeType()) {
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+            default => throw ValidationException::withMessages([
+                'notaFoto' => 'La foto tiene que ser JPG, PNG o WebP.',
+            ]),
+        };
+
+        $nombre = $persona->id.'-'.now()->format('Ymd-His').'-'.Str::random(6).'.'.$extension;
+
+        return $foto->storeAs(Nota::CARPETA_FOTOS, $nombre, 'local');
+    }
+}

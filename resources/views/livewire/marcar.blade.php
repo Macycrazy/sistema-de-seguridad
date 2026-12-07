@@ -646,6 +646,114 @@
                 </div>
             @endif
 
+            {{-- LAS NOTAS DE LA PUERTA.
+
+                 Lo que se anotó de esta persona —«trajo una caja»— va a la vista, en la ficha: se
+                 anota al entrar para que lo vea quien esté en la puerta cuando salga. Si hay que
+                 buscarlo, no se ve. --}}
+            @can('ver-notas')
+                @if ($this->cuantasNotas > 0)
+                    <div class="mt-5 rounded border border-invitado/40 bg-invitado-suave px-4 py-3">
+                        <p class="font-mono text-xs font-bold uppercase tracking-widest text-invitado">
+                            Notas de la puerta ({{ $this->cuantasNotas }})
+                        </p>
+
+                        <ul class="mt-2 divide-y divide-invitado/20">
+                            @foreach ($this->notas as $nota)
+                                <li wire:key="nota-{{ $nota->id }}" class="flex gap-3 py-2">
+                                    @if ($nota->tieneFoto())
+                                        <a href="{{ route('nota.foto', $nota) }}" target="_blank" rel="noopener"
+                                           class="shrink-0" aria-label="Ver la foto de la nota en grande">
+                                            <img src="{{ route('nota.foto', $nota) }}" alt="Foto de la nota"
+                                                 loading="lazy" class="h-16 w-16 rounded object-cover ring-1 ring-invitado/30">
+                                        </a>
+                                    @endif
+                                    <div class="min-w-0">
+                                        <p class="whitespace-pre-line break-words text-sm text-slate-800">{{ $nota->texto }}</p>
+                                        <p class="mt-0.5 font-mono text-[11px] text-slate-500">
+                                            {{ $nota->created_at->isToday() ? 'Hoy' : $nota->created_at->format('d/m/Y') }}
+                                            · {{ $nota->created_at->format('h:i a') }} · {{ $nota->autor() }}
+                                        </p>
+                                    </div>
+                                </li>
+                            @endforeach
+                        </ul>
+
+                        @if ($this->cuantasNotas > count($this->notas))
+                            <p class="mt-1 text-xs text-slate-500">
+                                Hay {{ $this->cuantasNotas - count($this->notas) }} más antiguas en su histórico del registro.
+                            </p>
+                        @endif
+                    </div>
+                @endif
+            @endcan
+
+            @can('anotar-notas')
+                <div class="mt-5">
+                    @if (! $escribiendoNota)
+                        <x-boton variante="secundario" wire:click="abrirNota">
+                            Anotar algo sobre esta persona
+                        </x-boton>
+                    @else
+                        <div class="rounded border border-slate-300 p-4" x-data="fotoDeNota($wire)">
+                            <label for="nota-texto" class="font-mono text-xs font-bold uppercase tracking-widest text-slate-500">
+                                ¿Qué pasó?
+                            </label>
+                            <textarea id="nota-texto"
+                                      wire:model="notaTexto"
+                                      rows="3"
+                                      maxlength="{{ \App\Models\Nota::MAXIMO_TEXTO }}"
+                                      placeholder="Ej.: trajo una caja grande; se le pidió la cédula y se le sacó foto."
+                                      @class([
+                                          'mt-2 block w-full rounded border px-3 py-2.5 text-sm focus:outline-none focus:ring-2',
+                                          'border-alto focus:ring-alto/30' => $errors->has('notaTexto'),
+                                          'border-slate-300 focus:border-parte1 focus:ring-parte1/25' => ! $errors->has('notaTexto'),
+                                      ])></textarea>
+                            @error('notaTexto')
+                                <p class="mt-1 text-sm font-semibold text-alto">{{ $message }}</p>
+                            @enderror
+
+                            {{-- La foto: el «capture» abre directo la cámara trasera del teléfono.
+                                 En una computadora abre el selector de archivos, que también sirve. --}}
+                            <div class="mt-3 flex flex-wrap items-center gap-3">
+                                @if ($notaFoto && method_exists($notaFoto, 'isPreviewable') && $notaFoto->isPreviewable())
+                                    <img src="{{ $notaFoto->temporaryUrl() }}" alt="La foto que se va a guardar"
+                                         class="h-20 w-20 rounded object-cover ring-1 ring-slate-300">
+                                    <x-boton variante="secundario" tamano="chico" wire:click="quitarFotoNota">
+                                        Quitar la foto
+                                    </x-boton>
+                                @else
+                                    <label class="inline-flex cursor-pointer items-center justify-center gap-2 rounded border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold tracking-wide text-slate-700 hover:bg-slate-50"
+                                           x-bind:class="subiendo && 'pointer-events-none opacity-50'">
+                                        <input type="file" accept="image/*" capture="environment" class="sr-only"
+                                               x-on:change="elegir($event)">
+                                        <span x-show="! subiendo">Sacar foto</span>
+                                        <span x-show="subiendo" x-cloak>Subiendo… <span x-text="progreso"></span>%</span>
+                                    </label>
+                                    <span class="text-xs text-slate-500">Opcional.</span>
+                                @endif
+                            </div>
+                            <p x-show="error" x-text="error" x-cloak class="mt-1 text-sm font-semibold text-alto"></p>
+                            @error('notaFoto')
+                                <p class="mt-1 text-sm font-semibold text-alto">{{ $message }}</p>
+                            @enderror
+
+                            <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+                                <x-boton wire:click="guardarNota" wire:loading.attr="disabled" x-bind:disabled="subiendo">
+                                    Guardar nota
+                                </x-boton>
+                                <x-boton variante="secundario" wire:click="descartarNota">
+                                    Descartar
+                                </x-boton>
+                                <p class="text-xs text-slate-500 sm:ml-auto sm:max-w-[16rem] sm:text-right">
+                                    Si la dejas escrita y marcas ENTRADA o SALIDA, se guarda con ese marcaje.
+                                </p>
+                            </div>
+                        </div>
+                    @endif
+                </div>
+            @endcan
+
             {{-- LOS DOS BOTONES --}}
             @if ($persona->activo)
                 @php

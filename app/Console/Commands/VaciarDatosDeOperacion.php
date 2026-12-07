@@ -4,12 +4,14 @@ namespace App\Console\Commands;
 
 use App\Models\Bitacora;
 use App\Models\Movimiento;
+use App\Models\Nota;
 use App\Models\Vehiculo;
 use App\Models\VehiculoDeFlota;
 use App\Models\VehiculoFijo;
 use App\Models\VisitaEsperada;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Vacía los datos del día a día para dejar el sistema como recién puesto, sin volver a cargarlo.
@@ -124,6 +126,15 @@ class VaciarDatosDeOperacion extends Command
         }
 
         if ($quiere('registro')) {
+            // Las notas de la puerta van con el registro: son apuntes del día a día, y sus fotos
+            // se van con ellas para no dejar archivos que ya no son de ninguna nota.
+            $grupos['Notas de la puerta (y sus fotos)'] = [
+                'cuantos' => Nota::count(),
+                'borrar' => function () {
+                    Nota::query()->delete();
+                    Storage::disk('local')->deleteDirectory(Nota::CARPETA_FOTOS);
+                },
+            ];
             $grupos['Entradas y salidas del registro'] = [
                 'cuantos' => Movimiento::count(),
                 'borrar' => fn () => Movimiento::query()->delete(),

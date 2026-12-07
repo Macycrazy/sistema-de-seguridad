@@ -3,7 +3,9 @@
 namespace App\Livewire\Registro;
 
 use App\Exports\MovimientosDelDia;
+use App\Models\Nota;
 use App\Services\Auditoria\Auditoria;
+use App\Services\Notas\Notas;
 use App\Services\Registro\Ente;
 use App\Services\Registro\FuenteDelRegistro;
 use App\Services\Registro\Movimiento;
@@ -205,6 +207,22 @@ class RegistroDelDia extends Component
     public function personaDelPanel(): ?Persona
     {
         return $this->personaEnPanel ? $this->fuente()->persona($this->personaEnPanel) : null;
+    }
+
+    /**
+     * Las notas de la puerta sobre la persona del panel. Solo con la fuente real —el id de la
+     * inventada es «p-5» y no tiene notas— y solo para quien puede leerlas.
+     *
+     * @return Collection<int, Nota>
+     */
+    #[Computed]
+    public function notasDelPanel(): Collection
+    {
+        if (! $this->personaEnPanel || ! ctype_digit($this->personaEnPanel) || ! auth()->user()?->can('ver-notas')) {
+            return collect();
+        }
+
+        return app(Notas::class)->de((int) $this->personaEnPanel);
     }
 
     /** @return Collection<int, Movimiento> */

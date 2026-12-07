@@ -85,6 +85,9 @@ class Auditoria
 
     public const SILENCIO_ALERTA = 'silencio-alerta';
 
+    /** Una nota de la puerta sobre una persona. La nota ya guarda su autor; esto la pone en la línea de tiempo. */
+    public const ANOTO_NOTA = 'anoto-nota';
+
     /** La acción, en frase, para la pantalla. */
     public const ETIQUETAS = [
         self::INGRESO_CORRECTO => 'Entró al sistema',
@@ -117,6 +120,7 @@ class Auditoria
         self::IDENTIFICO_POR_ROSTRO => 'Identificó a alguien por la cara',
         self::CERRO_OLVIDO => 'Cerró una salida que faltaba',
         self::SILENCIO_ALERTA => 'Silenció un aviso',
+        self::ANOTO_NOTA => 'Anotó una nota sobre alguien',
     ];
 
     /**

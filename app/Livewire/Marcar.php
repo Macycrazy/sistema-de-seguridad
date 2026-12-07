@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\EntregaDePase;
 use App\Models\Movimiento;
+use App\Models\Nota;
 use App\Models\Pase;
 use App\Models\Persona;
 use App\Models\Rostro;
@@ -16,6 +17,7 @@ use App\Services\DatosVehiculo;
 use App\Services\Estacionamiento\Flota;
 use App\Services\Estacionamiento\VehiculoEnLaPuerta;
 use App\Services\Marcaje;
+use App\Services\Notas\Notas;
 use App\Services\Pases\Pases;
 use App\Services\Puerta\AjustesDeLaPuerta;
 use App\Services\Rostros\Rostros;
@@ -24,6 +26,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 /**
  * La pantalla que el vigilante tiene abierta todo el turno.
@@ -39,6 +42,8 @@ use Livewire\Component;
  */
 class Marcar extends Component
 {
+    use WithFileUploads;
+
     /** Lo que vale «vehiculoEntrada» cuando la placa se teclea en vez de elegirse de su ficha. */
     public const VEHICULO_OTRO = 'otro';
 
@@ -157,6 +162,20 @@ class Marcar extends Component
 
     /** Si al marcar la salida se recupera el pase que lleva. Empieza en sí: es lo que debe pasar. */
     public bool $devuelvePase = true;
+
+    /**
+     * La nota que se está escribiendo sobre quien está en pantalla: «trajo una caja».
+     *
+     * Se guarda con su botón, sin marcar nada. Y si el vigilante la deja escrita y pulsa ENTRADA o
+     * SALIDA, se guarda con ese marcaje: olvidarse del botón de la nota no puede costar la nota.
+     */
+    public string $notaTexto = '';
+
+    /** La foto de la nota, tal como llegó del teléfono. Opcional. */
+    public $notaFoto = null;
+
+    /** Si el recuadro de la nota está abierto. Cerrado por omisión: casi nadie trae nota. */
+    public bool $escribiendoNota = false;
 
     /** Lo que se le dice al vigilante después de marcar. */
     public string $confirmacion = '';
@@ -491,8 +510,14 @@ class Marcar extends Component
             return;
         }
 
+        // La nota a medio escribir es de quien estaba: si aparece otro, no se le pega.
+        if ($this->personaId !== $persona->id) {
+            $this->reset(['notaTexto', 'notaFoto', 'escribiendoNota']);
+        }
+
         $this->personaId = $persona->id;
         $this->invitadoNuevo = false;
+        unset($this->notas, $this->cuantasNotas);
 
         // Los vehículos son de quien acaba de aparecer, no de quien estaba antes.
         $this->reset(['vehiculoEntrada', 'placaNueva', 'tipoNuevo', 'vehiculosSalida', 'otroVehiculoSalida', 'paseEntrada', 'devuelvePase']);
@@ -1029,6 +1054,14 @@ class Marcar extends Component
         // Igual que en el alta: el aviso del intento anterior no puede quedarse colgado.
         $this->resetValidation();
 
+        // La nota se revisa ANTES de marcar. Después ya no hay vuelta: con la persona marcada, los
+        // botones cambian y el vigilante no podría corregirla y volver a pulsar.
+        $hayNota = $this->hayNotaPendiente();
+
+        if ($hayNota && ! $this->notaValida()) {
+            return;
+        }
+
         try {
             $movimiento = $this->marcaje->registrar(
                 persona: $persona,
@@ -1055,6 +1088,7 @@ class Marcar extends Component
         try {
             $vehiculos = $this->anotarVehiculo($persona, $tipo);
             $pase = $this->moverPase($persona, $tipo);
+            $nota = $hayNota ? $this->guardarLaNota($persona, $movimiento) : null;
         } catch (ValidationException $e) {
             $this->setErrorBag($e->validator->errors());
 
@@ -1082,6 +1116,10 @@ class Marcar extends Component
         // pase entregado hay que acordarse al final del turno.
         if ($pase !== null) {
             $confirmacion .= ' · '.($tipo === Movimiento::ENTRADA ? 'pase ' : 'devolvió el pase ').$pase;
+        }
+
+        if ($nota !== null) {
+            $confirmacion .= ' · nota guardada'.($nota->tieneFoto() ? ' con foto' : '');
         }
 
         $this->limpiar();
@@ -1219,7 +1257,7 @@ class Marcar extends Component
             'cedula', 'nacionalidad', 'personaId', 'invitadoNuevo', 'avisoInvitado', 'nombre',
             'motivo', 'piso', 'nivel', 'pisoAMano', 'confirmacion',
             'vehiculoEntrada', 'placaNueva', 'tipoNuevo', 'vehiculosSalida', 'otroVehiculoSalida',
-            'paseEntrada', 'devuelvePase',
+            'paseEntrada', 'devuelvePase', 'notaTexto', 'notaFoto', 'escribiendoNota',
         ]);
         $this->resetValidation();
 
@@ -1231,8 +1269,129 @@ class Marcar extends Component
             $this->esperaSalidaHasta, $this->dentro, $this->dentroPorTipo, $this->listaDentro,
             $this->susVehiculos, $this->susVehiculosDentro, $this->otrosVehiculosDentro,
             $this->susPlacasDentro, $this->pasesLibres, $this->paseQueLleva, $this->hayPasesCargados,
-            $this->flotaParaEntrar, $this->hayFlotaCargada,
+            $this->flotaParaEntrar, $this->hayFlotaCargada, $this->notas, $this->cuantasNotas,
         );
+    }
+
+    /** Cuántas notas se enseñan en la ficha. Las demás, en el histórico del registro. */
+    public const NOTAS_EN_PANTALLA = 5;
+
+    /**
+     * Lo último que la puerta anotó de quien está en pantalla.
+     *
+     * Va en la ficha y no escondido: «trajo una caja» se anota al entrar para que lo vea el que
+     * esté en la puerta cuando salga.
+     *
+     * @return Collection<int, Nota>
+     */
+    #[Computed]
+    public function notas(): Collection
+    {
+        if (! $this->personaId || ! auth()->user()?->can('ver-notas')) {
+            return collect();
+        }
+
+        return app(Notas::class)->de($this->personaId, self::NOTAS_EN_PANTALLA);
+    }
+
+    #[Computed]
+    public function cuantasNotas(): int
+    {
+        if (! $this->personaId || ! auth()->user()?->can('ver-notas')) {
+            return 0;
+        }
+
+        return app(Notas::class)->cuantasDe($this->personaId);
+    }
+
+    public function abrirNota(): void
+    {
+        $this->escribiendoNota = true;
+    }
+
+    /** Cierra el recuadro y tira lo escrito. Es el «me equivoqué de persona». */
+    public function descartarNota(): void
+    {
+        $this->reset(['notaTexto', 'notaFoto', 'escribiendoNota']);
+        $this->resetValidation(['notaTexto', 'notaFoto']);
+    }
+
+    public function quitarFotoNota(): void
+    {
+        $this->reset('notaFoto');
+        $this->resetValidation('notaFoto');
+    }
+
+    /** Guarda la nota sin marcar nada: no todo lo que se anota pasa al cruzar la puerta. */
+    public function guardarNota(): void
+    {
+        $persona = $this->persona();
+
+        if (! $persona) {
+            return;
+        }
+
+        $this->resetValidation(['notaTexto', 'notaFoto']);
+
+        if (! $this->notaValida()) {
+            return;
+        }
+
+        try {
+            $nota = $this->guardarLaNota($persona, null);
+        } catch (ValidationException $e) {
+            $this->setErrorBag($e->validator->errors());
+
+            return;
+        }
+
+        $this->reset(['notaTexto', 'notaFoto', 'escribiendoNota']);
+        unset($this->notas, $this->cuantasNotas);
+
+        $this->confirmacion = 'Nota guardada'.($nota->tieneFoto() ? ' con foto' : '').' · '.$persona->nombre;
+    }
+
+    /** Si hay algo escrito o una foto puesta: entonces hay una nota que no puede perderse. */
+    private function hayNotaPendiente(): bool
+    {
+        return trim($this->notaTexto) !== '' || $this->notaFoto !== null;
+    }
+
+    /** Revisa la nota y deja los avisos en pantalla. False si no se puede guardar así. */
+    private function notaValida(): bool
+    {
+        if (! auth()->user()?->can('anotar-notas')) {
+            $this->addError('notaTexto', 'Tu usuario no puede anotar notas.');
+
+            return false;
+        }
+
+        try {
+            $this->validate([
+                'notaTexto' => ['required', 'string', 'max:'.Nota::MAXIMO_TEXTO],
+                // 12 MB: lo que pesa la foto de un teléfono sin achicar, si el navegador no pudo.
+                'notaFoto' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:12288'],
+            ], [
+                'notaTexto.required' => 'Escribe qué pasó: la foto sola no dice por qué se sacó.',
+                'notaTexto.max' => 'La nota no puede pasar de '.Nota::MAXIMO_TEXTO.' caracteres.',
+                'notaFoto.image' => 'Eso no es una foto.',
+                'notaFoto.mimes' => 'La foto tiene que ser JPG, PNG o WebP.',
+                'notaFoto.max' => 'La foto pesa demasiado (máximo 12 MB).',
+            ]);
+        } catch (ValidationException $e) {
+            // Que se vea el recuadro con el aviso, aunque se hubiera cerrado.
+            $this->escribiendoNota = true;
+
+            throw $e;
+        }
+
+        return true;
+    }
+
+    /** @throws ValidationException */
+    private function guardarLaNota(Persona $persona, ?Movimiento $movimiento): Nota
+    {
+        return app(Notas::class)->anotar($persona, $this->notaTexto, $this->notaFoto, $movimiento);
     }
 
     public function render()

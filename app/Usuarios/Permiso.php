@@ -22,6 +22,10 @@ enum Permiso: string
 {
     case VER_FOTO = 'ver-foto';
 
+    case VER_NOTAS = 'ver-notas';
+
+    case ANOTAR_NOTAS = 'anotar-notas';
+
     case VER_REGISTRO = 'ver-registro';
 
     case EXPORTAR_REGISTRO = 'exportar-registro';
@@ -68,7 +72,7 @@ enum Permiso: string
     public function grupo(): string
     {
         return match ($this) {
-            self::VER_FOTO => 'Puerta',
+            self::VER_FOTO, self::VER_NOTAS, self::ANOTAR_NOTAS => 'Puerta',
             self::VER_REGISTRO, self::EXPORTAR_REGISTRO => 'Registro',
             self::VER_PERSONAL, self::GESTIONAR_PERSONAL => 'Personal',
             self::VER_ORGANIGRAMA, self::GESTIONAR_ORGANIGRAMA => 'Organigrama',
@@ -94,6 +98,7 @@ enum Permiso: string
     public function implicadoPor(): ?self
     {
         return match ($this) {
+            self::VER_NOTAS => self::ANOTAR_NOTAS,
             self::VER_PERSONAL => self::GESTIONAR_PERSONAL,
             self::VER_ORGANIGRAMA => self::GESTIONAR_ORGANIGRAMA,
             self::VER_USUARIOS => self::GESTIONAR_USUARIOS,
@@ -116,6 +121,8 @@ enum Permiso: string
     {
         return match ($this) {
             self::VER_FOTO => 'Ver la foto de una persona',
+            self::VER_NOTAS => 'Ver las notas sobre una persona',
+            self::ANOTAR_NOTAS => 'Anotar notas sobre una persona',
             self::VER_REGISTRO => 'Ver el registro',
             self::EXPORTAR_REGISTRO => 'Exportar el registro',
             self::VER_PERSONAL => 'Ver el personal',
@@ -144,6 +151,8 @@ enum Permiso: string
     {
         return match ($this) {
             self::VER_FOTO => 'Sin esto, la pantalla de marcar no muestra la cara de quien se marca.',
+            self::VER_NOTAS => 'Leer lo que la puerta anotó de alguien («trajo una caja») y ver sus fotos.',
+            self::ANOTAR_NOTAS => 'Dejar una nota sobre la persona que se está marcando, con foto si hace falta.',
             self::VER_REGISTRO => 'Entrar al registro y ver los movimientos y el histórico de cada quien.',
             self::EXPORTAR_REGISTRO => 'Sacar el registro a un archivo de Excel.',
             self::VER_PERSONAL => 'Entrar a la lista de trabajadores y buscarlos.',
@@ -190,6 +199,11 @@ enum Permiso: string
         return match ($this) {
             // El vigilante la necesita para comprobar que quien tiene delante es quien dice ser.
             self::VER_FOTO => [Rol::vigilante(), Rol::supervisor(), Rol::administrador()],
+
+            // Quien anota es el vigilante, y quien tiene que leerlo al salir esa persona también:
+            // «trajo una caja» solo sirve si el de la salida lo ve.
+            self::VER_NOTAS,
+            self::ANOTAR_NOTAS => [Rol::vigilante(), Rol::supervisor(), Rol::administrador()],
 
             self::VER_REGISTRO,
             self::EXPORTAR_REGISTRO,
