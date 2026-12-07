@@ -41,19 +41,7 @@ class Notas
             ]);
         }
 
-        $texto = trim($texto);
-
-        if ($texto === '') {
-            throw ValidationException::withMessages([
-                'notaTexto' => 'Describe la situación o el objeto: la foto sola no dice por qué se sacó.',
-            ]);
-        }
-
-        if (mb_strlen($texto) > Nota::MAXIMO_TEXTO) {
-            throw ValidationException::withMessages([
-                'notaTexto' => 'La nota no puede pasar de '.Nota::MAXIMO_TEXTO.' caracteres.',
-            ]);
-        }
+        $texto = $this->textoValido($texto);
 
         // Las fotos se escriben ANTES de las filas, y si algo falla se borran todas: así no queda
         // ni una nota que apunta a fotos que no están, ni fotos sueltas que no son de nadie.
@@ -101,6 +89,96 @@ class Notas
     }
 
     /**
+     * Edita una nota: corrige el texto y/o le añade fotos (sin pasar del máximo).
+     *
+     * Lo de antes NO se pierde: el texto anterior queda en ediciones_de_nota con quién lo cambió y
+     * cuándo, y las fotos que ya tenía no se tocan. Una nota quitada de la puerta no se edita.
+     *
+     * @param  array<int, UploadedFile>  $fotosNuevas
+     *
+     * @throws ValidationException
+     */
+    public function editar(Nota $nota, string $texto, array $fotosNuevas = []): Nota
+    {
+        if ($nota->estaQuitada()) {
+            throw ValidationException::withMessages([
+                'notaTexto' => 'Esa nota ya se quitó de la puerta: no se puede editar.',
+            ]);
+        }
+
+        $texto = $this->textoValido($texto);
+        $fotosNuevas = array_values(array_filter($fotosNuevas));
+        $yaTiene = $nota->fotos()->count();
+
+        if ($yaTiene + count($fotosNuevas) > Nota::MAXIMO_FOTOS) {
+            throw ValidationException::withMessages([
+                'notaFotos' => 'Una nota lleva como mucho '.Nota::MAXIMO_FOTOS.' fotos (ya tiene '.$yaTiene.').',
+            ]);
+        }
+
+        if ($texto === $nota->texto && $fotosNuevas === []) {
+            throw ValidationException::withMessages([
+                'notaTexto' => 'No cambiaste nada: corrige el texto o añade una foto.',
+            ]);
+        }
+
+        $rutas = [];
+
+        try {
+            foreach ($fotosNuevas as $foto) {
+                $rutas[] = $this->guardarFoto($foto, $nota->persona);
+            }
+
+            DB::transaction(function () use ($nota, $texto, $rutas, $yaTiene) {
+                $nota->ediciones()->create([
+                    'texto_anterior' => $nota->texto,
+                    'fotos_agregadas' => count($rutas),
+                    'usuario_id' => auth()->id(),
+                    'usuario_nombre' => auth()->user()?->nombre ?? auth()->user()?->usuario,
+                ]);
+
+                $nota->update(['texto' => $texto]);
+
+                foreach ($rutas as $i => $ruta) {
+                    $nota->fotos()->create(['ruta' => $ruta, 'orden' => $yaTiene + $i + 1]);
+                }
+            });
+        } catch (\Throwable $e) {
+            Storage::disk('local')->delete($rutas);
+
+            throw $e;
+        }
+
+        app(Auditoria::class)->anota(
+            Auditoria::EDITO_NOTA,
+            $nota->persona?->cedulaCompleta(),
+            Str::limit($texto, 120).(count($rutas) ? ' · +'.count($rutas).' foto(s)' : ''),
+        );
+
+        return $nota->refresh()->load(['fotos', 'ediciones']);
+    }
+
+    /** @throws ValidationException */
+    private function textoValido(string $texto): string
+    {
+        $texto = trim($texto);
+
+        if ($texto === '') {
+            throw ValidationException::withMessages([
+                'notaTexto' => 'Describe la situación o el objeto: la foto sola no dice por qué se sacó.',
+            ]);
+        }
+
+        if (mb_strlen($texto) > Nota::MAXIMO_TEXTO) {
+            throw ValidationException::withMessages([
+                'notaTexto' => 'La nota no puede pasar de '.Nota::MAXIMO_TEXTO.' caracteres.',
+            ]);
+        }
+
+        return $texto;
+    }
+
+    /**
      * Las notas de una persona, la más nueva primero.
      *
      * @return Collection<int, Nota>
@@ -110,7 +188,7 @@ class Notas
         $id = $persona instanceof Persona ? $persona->id : $persona;
 
         return Nota::query()
-            ->with('fotos')
+            ->with(['fotos', 'ediciones'])
             ->where('persona_id', $id)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -129,7 +207,7 @@ class Notas
         $id = $persona instanceof Persona ? $persona->id : $persona;
 
         return Nota::query()
-            ->with('fotos')
+            ->with(['fotos', 'ediciones'])
             ->where('persona_id', $id)
             ->where('created_at', '>=', now()->subHours($horas))
             ->whereNull('quitada_en')

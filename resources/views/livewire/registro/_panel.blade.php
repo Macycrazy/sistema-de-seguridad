@@ -72,14 +72,47 @@
                     <li wire:key="nota-panel-{{ $nota->id }}" class="flex gap-3 py-2">
                         <div class="min-w-0 flex-1">
                             <p class="whitespace-pre-line break-words text-sm text-slate-800">{{ $nota->texto }}</p>
-                            <p class="mt-0.5 font-mono text-[11px] text-slate-500">
-                                {{ $nota->created_at->format('d/m/Y h:i a') }} · {{ $nota->autor() }}
-                            </p>
+                            <div class="mt-0.5 flex flex-wrap items-baseline justify-between gap-x-3 text-[11px] text-slate-500">
+                                <span>
+                                    Anotada por <strong class="font-semibold text-slate-700">{{ $nota->autor() }}</strong>
+                                    · {{ $nota->created_at->format('d/m/Y h:i a') }}
+                                </span>
+                                @if ($nota->fueEditada())
+                                    <span class="ml-auto italic text-slate-400">
+                                        Editado {{ $nota->ediciones->last()->created_at->format('d/m h:i a') }}
+                                    </span>
+                                @endif
+                            </div>
                             @if ($nota->estaQuitada())
-                                <p class="mt-0.5 font-mono text-[11px] text-slate-400">
-                                    Quitada de la puerta el {{ $nota->quitada_en->format('d/m/Y h:i a') }}
-                                    · {{ $nota->quitada_usuario_nombre ?: 'Sin usuario' }}
+                                <p class="mt-0.5 text-[11px] text-slate-400">
+                                    Quitada de la puerta por <strong class="font-semibold">{{ $nota->quitada_usuario_nombre ?: 'Sin usuario' }}</strong>
+                                    · {{ $nota->quitada_en->format('d/m/Y h:i a') }}
                                 </p>
+                            @endif
+
+                            {{-- Cada cambio, con lo que decía antes: editar no borra lo anotado. --}}
+                            @if ($nota->fueEditada())
+                                <details class="mt-1.5 text-[11px] text-slate-500">
+                                    <summary class="cursor-pointer select-none font-semibold text-invitado">
+                                        Editada {{ $nota->ediciones->count() === 1 ? '1 vez' : $nota->ediciones->count().' veces' }} · ver cambios
+                                    </summary>
+                                    <ol class="mt-1.5 space-y-1.5 border-l-2 border-slate-200 pl-3">
+                                        @foreach ($nota->ediciones as $edicion)
+                                            <li wire:key="edicion-{{ $edicion->id }}">
+                                                <span class="block">
+                                                    Editada por <strong class="font-semibold text-slate-700">{{ $edicion->autor() }}</strong>
+                                                    · {{ $edicion->created_at->format('d/m/Y h:i a') }}
+                                                    @if ($edicion->fotos_agregadas > 0)
+                                                        · añadió {{ $edicion->fotos_agregadas === 1 ? '1 foto' : $edicion->fotos_agregadas.' fotos' }}
+                                                    @endif
+                                                </span>
+                                                @if ($edicion->texto_anterior !== $nota->textoTrasEsta($edicion))
+                                                    <span class="block whitespace-pre-line break-words text-slate-600">Antes decía: «{{ $edicion->texto_anterior }}»</span>
+                                                @endif
+                                            </li>
+                                        @endforeach
+                                    </ol>
+                                </details>
                             @endif
                             @if ($nota->tieneFoto())
                                 <div class="mt-2 flex flex-wrap gap-2">

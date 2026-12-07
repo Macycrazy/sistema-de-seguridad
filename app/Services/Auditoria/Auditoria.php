@@ -91,6 +91,9 @@ class Auditoria
     /** Quitó una nota de la puerta antes de tiempo. No la borra: sigue en el histórico. */
     public const QUITO_NOTA = 'quito-nota';
 
+    /** Editó una nota. Lo que decía antes queda en ediciones_de_nota. */
+    public const EDITO_NOTA = 'edito-nota';
+
     /** La acción, en frase, para la pantalla. */
     public const ETIQUETAS = [
         self::INGRESO_CORRECTO => 'Entró al sistema',
@@ -125,6 +128,7 @@ class Auditoria
         self::SILENCIO_ALERTA => 'Silenció un aviso',
         self::ANOTO_NOTA => 'Anotó una nota sobre alguien',
         self::QUITO_NOTA => 'Quitó una nota de la puerta',
+        self::EDITO_NOTA => 'Editó una nota',
     ];
 
     /**

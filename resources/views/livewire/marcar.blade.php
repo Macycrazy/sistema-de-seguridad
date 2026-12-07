@@ -663,10 +663,23 @@
                                 <li wire:key="nota-{{ $nota->id }}" class="flex gap-3 py-2">
                                     <div class="min-w-0 flex-1">
                                         <p class="whitespace-pre-line break-words text-sm text-slate-800">{{ $nota->texto }}</p>
-                                        <p class="mt-0.5 font-mono text-[11px] text-slate-500">
-                                            {{ $nota->created_at->isToday() ? 'Hoy' : $nota->created_at->format('d/m/Y') }}
-                                            · {{ $nota->created_at->format('h:i a') }} · {{ $nota->autor() }}
-                                        </p>
+                                        {{-- Quién la hizo, dicho con todas las letras: la hora sola no lo dice.
+                                             Y si se editó, «Editado» y la hora abajo a la derecha, como en
+                                             WhatsApp: se ve sin estorbar. Lo que decía antes, en el histórico. --}}
+                                        <div class="mt-0.5 flex flex-wrap items-baseline justify-between gap-x-3 text-[11px] text-slate-500">
+                                            <span>
+                                                Anotada por <strong class="font-semibold text-slate-700">{{ $nota->autor() }}</strong>
+                                                · {{ $nota->created_at->isToday() ? 'hoy' : $nota->created_at->format('d/m/Y') }}
+                                                {{ $nota->created_at->format('h:i a') }}
+                                            </span>
+                                            @if ($nota->fueEditada())
+                                                @php $ultima = $nota->ediciones->last(); @endphp
+                                                <span class="ml-auto italic text-slate-400"
+                                                      title="Editada por {{ $ultima->autor() }}. Lo anterior está en el histórico del registro.">
+                                                    Editado {{ $ultima->created_at->isToday() ? '' : $ultima->created_at->format('d/m').' ' }}{{ $ultima->created_at->format('h:i a') }}
+                                                </span>
+                                            @endif
+                                        </div>
                                         {{-- Hasta cuándo la va a tener a la vista. Después solo queda en el histórico. --}}
                                         <p class="mt-0.5 text-[11px] font-semibold text-invitado">
                                             Se deja de ver aquí en {{ $nota->tiempoEnLaPuerta($this->horasDeNotas) }}
@@ -688,13 +701,19 @@
                                     {{-- Quitarla de la puerta antes de tiempo. No se borra: sigue en el
                                          histórico con quién la quitó. --}}
                                     @can('anotar-notas')
-                                        <x-boton variante="secundario" tamano="chico" class="ml-auto shrink-0 self-start"
+                                        <div class="ml-auto flex shrink-0 flex-col gap-1.5 self-start">
+                                        <x-boton variante="secundario" tamano="chico"
+                                                 wire:click="editarNota({{ $nota->id }})">
+                                            Editar
+                                        </x-boton>
+                                        <x-boton variante="secundario" tamano="chico"
                                                  wire:click="quitarNota({{ $nota->id }})"
                                                  data-confirmar="La nota deja de verse en la puerta, pero queda en el histórico del registro con tu nombre."
                                                  data-confirmar-titulo="¿Quitar la nota?"
                                                  data-confirmar-aceptar="Sí, quitar">
                                             Quitar
                                         </x-boton>
+                                        </div>
                                     @endcan
                                 </li>
                             @endforeach
@@ -720,7 +739,17 @@
                             Añadir nota
                         </x-boton>
                     @else
-                        <div class="rounded border border-slate-300 p-4" x-data="fotoDeNota($wire)">
+                        <div class="rounded border border-slate-300 p-4" x-data="fotoDeNota($wire)"
+                             x-init="$el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })"
+                             wire:key="recuadro-nota-{{ $editandoNotaId ?? 'nueva' }}">
+                            {{-- Editando: se dice cuál, y que lo de antes no se pierde. --}}
+                            @if ($this->notaEnEdicion)
+                                <p class="mb-3 rounded bg-invitado-suave px-3 py-2 text-xs text-invitado">
+                                    <strong>Editando la nota</strong> anotada por {{ $this->notaEnEdicion->autor() }}
+                                    a las {{ $this->notaEnEdicion->created_at->format('h:i a') }}.
+                                    Lo que decía antes queda guardado en el histórico, con tu nombre.
+                                </p>
+                            @endif
                             <label for="nota-texto" class="font-mono text-xs font-bold uppercase tracking-widest text-slate-500">
                                 Situación particular, objeto ingresado, etc.
                             </label>
@@ -744,9 +773,23 @@
                                  bajar lo que trae para repetirla. «capture» abre directo la cámara
                                  trasera; sin él, el teléfono ofrece la galería. --}}
                             @php
-                                $caben = \App\Models\Nota::MAXIMO_FOTOS - count($notaFotos);
+                                $caben = $this->fotosQueCaben();
+                                $yaTiene = $this->notaEnEdicion?->fotos ?? collect();
                                 $botonFoto = 'inline-flex cursor-pointer items-center justify-center gap-2 rounded border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold tracking-wide text-slate-700 hover:bg-slate-50';
                             @endphp
+
+                            {{-- Editando: las fotos que la nota ya tiene. No se quitan: son parte de lo
+                                 que se anotó. Solo se le pueden añadir más. --}}
+                            @if ($yaTiene->isNotEmpty())
+                                <p class="mt-3 text-xs text-slate-500">Ya tiene estas fotos:</p>
+                                <div class="mt-1 flex flex-wrap gap-2">
+                                    @foreach ($yaTiene as $foto)
+                                        <img src="{{ route('nota.foto', $foto) }}" alt="Foto {{ $loop->iteration }} de la nota"
+                                             wire:key="ya-tiene-{{ $foto->id }}"
+                                             class="h-16 w-16 rounded object-cover opacity-80 ring-1 ring-slate-300">
+                                    @endforeach
+                                </div>
+                            @endif
 
                             {{-- Las que ya están puestas, cada una con su «Quitar». --}}
                             @if ($notaFotos !== [])
@@ -787,7 +830,7 @@
                                     </label>
                                 @endif
                                 <span class="text-xs text-slate-500" x-show="! subiendo">
-                                    {{ count($notaFotos) }} de {{ \App\Models\Nota::MAXIMO_FOTOS }} fotos · opcionales.
+                                    {{ $yaTiene->count() + count($notaFotos) }} de {{ \App\Models\Nota::MAXIMO_FOTOS }} fotos · opcionales.
                                 </span>
                             </div>
                             <p x-show="error" x-text="error" x-cloak class="mt-1 text-sm font-semibold text-alto"></p>
@@ -802,13 +845,17 @@
 
                             <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
                                 <x-boton wire:click="guardarNota" wire:loading.attr="disabled" x-bind:disabled="subiendo">
-                                    Guardar nota
+                                    {{ $editandoNotaId ? 'Guardar cambios' : 'Guardar nota' }}
                                 </x-boton>
                                 <x-boton variante="secundario" wire:click="descartarNota">
-                                    Descartar
+                                    {{ $editandoNotaId ? 'Cancelar' : 'Descartar' }}
                                 </x-boton>
                                 <p class="text-xs text-slate-500 sm:ml-auto sm:max-w-[16rem] sm:text-right">
-                                    Si la dejas escrita y marcas ENTRADA o SALIDA, se guarda con ese marcaje.
+                                    @if ($editandoNotaId)
+                                        Si marcas ENTRADA o SALIDA con cambios sin guardar, se guardan igual.
+                                    @else
+                                        Si la dejas escrita y marcas ENTRADA o SALIDA, se guarda con ese marcaje.
+                                    @endif
                                 </p>
                             </div>
                         </div>

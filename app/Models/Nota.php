@@ -67,6 +67,31 @@ class Nota extends Model
         return $this->hasMany(FotoDeNota::class)->orderBy('orden')->orderBy('id');
     }
 
+    /** Sus cambios, el más antiguo primero. Ver la migración crear_tabla_ediciones_de_nota. */
+    public function ediciones(): HasMany
+    {
+        return $this->hasMany(EdicionDeNota::class)->orderBy('created_at')->orderBy('id');
+    }
+
+    public function fueEditada(): bool
+    {
+        return $this->ediciones->isNotEmpty();
+    }
+
+    /**
+     * Lo que decía la nota justo DESPUÉS de esa edición: el texto anterior de la siguiente, o el
+     * de ahora si fue la última. Sirve para enseñar cada cambio como «antes / después».
+     */
+    public function textoTrasEsta(EdicionDeNota $edicion): string
+    {
+        $siguiente = $this->ediciones->first(
+            fn (EdicionDeNota $otra) => $otra->created_at > $edicion->created_at
+                || ($otra->created_at == $edicion->created_at && $otra->id > $edicion->id),
+        );
+
+        return $siguiente?->texto_anterior ?? $this->texto;
+    }
+
     public function tieneFoto(): bool
     {
         return $this->fotos->isNotEmpty();

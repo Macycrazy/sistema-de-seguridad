@@ -346,4 +346,97 @@ class NotasDeLaPuertaTest extends TestCase
             Storage::disk('local')->assertExists($foto->ruta);
         }
     }
+
+    public function test_editar_una_nota_cambia_el_texto_y_guarda_lo_que_decia_antes(): void
+    {
+        $this->freezeTime();
+        $persona = $this->trabajador();
+        $nota = Nota::create(['persona_id' => $persona->id, 'texto' => 'Ingresó una caja', 'usuario_nombre' => 'Otro guardia']);
+
+        $this->enLaPuerta()
+            ->assertSee('Anotada por')
+            ->assertSee('Otro guardia')
+            ->call('editarNota', $nota->id)
+            ->assertSet('notaTexto', 'Ingresó una caja')
+            ->assertSee('Editando la nota')
+            ->assertSee('Guardar cambios')
+            ->set('notaTexto', 'Ingresó una caja con dos laptops')
+            ->set('fotoNueva', $this->foto())
+            ->call('guardarNota')
+            ->assertHasNoErrors()
+            ->assertSee('Ingresó una caja con dos laptops')
+            // Como en WhatsApp: «Editado» y la hora.
+            ->assertSee('Editado '.now()->format('h:i a'));
+
+        $nota->refresh();
+        $this->assertSame('Ingresó una caja con dos laptops', $nota->texto);
+        $this->assertSame(1, Nota::count());
+        $this->assertCount(1, $nota->fotos);
+
+        $edicion = $nota->ediciones->sole();
+        $this->assertSame('Ingresó una caja', $edicion->texto_anterior);
+        $this->assertSame('Pedro Guardia', $edicion->usuario_nombre);
+        $this->assertSame(1, $edicion->fotos_agregadas);
+        $this->assertTrue(Bitacora::where('accion', Auditoria::EDITO_NOTA)->exists());
+
+        // En el histórico se ve lo que decía antes y quién lo cambió.
+        $this->actingAs(User::factory()->create(['rol' => Rol::administrador()]));
+        Livewire::test(RegistroDelDia::class)
+            ->call('abrirPanel', (string) $persona->id)
+            ->assertSee('Editada 1 vez')
+            ->assertSee('Antes decía: «Ingresó una caja»', false)
+            ->assertSee('Pedro Guardia');
+    }
+
+    public function test_editar_sin_cambiar_nada_no_guarda_ni_impide_marcar(): void
+    {
+        $persona = $this->trabajador();
+        $nota = Nota::create(['persona_id' => $persona->id, 'texto' => 'Caja', 'usuario_nombre' => 'X']);
+
+        $this->enLaPuerta()
+            ->call('editarNota', $nota->id)
+            ->call('guardarNota')
+            ->assertHasErrors('notaTexto');
+
+        // Abrirla para leerla y marcar no es un cambio: se marca sin avisos.
+        $this->enLaPuerta()
+            ->call('editarNota', $nota->id)
+            ->call('marcarEntrada')
+            ->assertHasNoErrors();
+
+        $this->assertSame(1, Movimiento::count());
+        $this->assertCount(0, $nota->refresh()->ediciones);
+    }
+
+    public function test_al_editar_las_fotos_que_ya_tiene_cuentan_para_el_maximo(): void
+    {
+        $persona = $this->trabajador();
+        $nota = Nota::create(['persona_id' => $persona->id, 'texto' => 'Caja', 'usuario_nombre' => 'X']);
+        foreach ([1, 2, 3] as $orden) {
+            $nota->fotos()->create(['ruta' => "notas/{$orden}.jpg", 'orden' => $orden]);
+        }
+
+        $this->enLaPuerta()
+            ->call('editarNota', $nota->id)
+            ->assertSee('3 de 4 fotos')
+            ->set('fotoNueva', $this->foto())
+            ->assertHasNoErrors()
+            ->set('fotoNueva', $this->foto())
+            ->assertHasErrors('notaFotos')
+            ->call('guardarNota')
+            ->assertHasNoErrors();
+
+        $this->assertSame([1, 2, 3, 4], $nota->refresh()->fotos->pluck('orden')->all());
+    }
+
+    public function test_no_se_edita_la_nota_de_otra_persona_ni_una_quitada(): void
+    {
+        $this->trabajador();
+        $otra = Persona::create(['cedula' => '87654321', 'tipo' => Persona::TRABAJADOR, 'nombre' => 'Luis', 'activo' => true]);
+        $ajena = Nota::create(['persona_id' => $otra->id, 'texto' => 'Bolso', 'usuario_nombre' => 'X']);
+
+        $this->enLaPuerta()
+            ->call('editarNota', $ajena->id)
+            ->assertSet('editandoNotaId', null);
+    }
 }

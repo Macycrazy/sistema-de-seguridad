@@ -188,6 +188,12 @@ class Marcar extends Component
     /** Si el recuadro de la nota está abierto. Cerrado por omisión: casi nadie trae nota. */
     public bool $escribiendoNota = false;
 
+    /**
+     * La nota que se está editando, o null si se está escribiendo una nueva. Se usa el mismo
+     * recuadro para las dos cosas: lo que cambia es a dónde va al guardar.
+     */
+    public ?int $editandoNotaId = null;
+
     /** Lo que se le dice al vigilante después de marcar. */
     public string $confirmacion = '';
 
@@ -523,7 +529,7 @@ class Marcar extends Component
 
         // La nota a medio escribir es de quien estaba: si aparece otro, no se le pega.
         if ($this->personaId !== $persona->id) {
-            $this->reset(['notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota']);
+            $this->reset(['notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota', 'editandoNotaId']);
         }
 
         $this->personaId = $persona->id;
@@ -1130,7 +1136,7 @@ class Marcar extends Component
         }
 
         if ($nota !== null) {
-            $confirmacion .= ' · nota guardada'.self::conFotos($nota);
+            $confirmacion .= $nota->wasRecentlyCreated ? ' · nota guardada'.self::conFotos($nota) : ' · nota editada';
         }
 
         $this->limpiar();
@@ -1268,7 +1274,7 @@ class Marcar extends Component
             'cedula', 'nacionalidad', 'personaId', 'invitadoNuevo', 'avisoInvitado', 'nombre',
             'motivo', 'piso', 'nivel', 'pisoAMano', 'confirmacion',
             'vehiculoEntrada', 'placaNueva', 'tipoNuevo', 'vehiculosSalida', 'otroVehiculoSalida',
-            'paseEntrada', 'devuelvePase', 'notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota',
+            'paseEntrada', 'devuelvePase', 'notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota', 'editandoNotaId',
         ]);
         $this->resetValidation();
 
@@ -1322,7 +1328,55 @@ class Marcar extends Component
 
     public function abrirNota(): void
     {
+        // Si venía de editar otra, se empieza en blanco: esto es una nota NUEVA.
+        if ($this->editandoNotaId !== null) {
+            $this->reset(['notaTexto', 'notaFotos', 'fotoNueva', 'editandoNotaId']);
+        }
+
         $this->escribiendoNota = true;
+    }
+
+    /**
+     * Abre el recuadro con una nota ya guardada para corregirla o añadirle fotos. Lo que decía
+     * antes no se pierde: queda en su historial (ver Notas::editar).
+     */
+    public function editarNota(int $notaId): void
+    {
+        if (! auth()->user()?->can('anotar-notas')) {
+            return;
+        }
+
+        $nota = Nota::where('id', $notaId)->where('persona_id', $this->personaId)->whereNull('quitada_en')->first();
+
+        if (! $nota) {
+            return;
+        }
+
+        $this->resetValidation(['notaTexto', 'notaFotos', 'fotoNueva']);
+        $this->reset(['notaFotos', 'fotoNueva']);
+        $this->editandoNotaId = $nota->id;
+        $this->notaTexto = $nota->texto;
+        $this->escribiendoNota = true;
+        unset($this->notaEnEdicion);
+    }
+
+    /** La nota que se está editando, con sus fotos, para enseñarlas en el recuadro. */
+    #[Computed]
+    public function notaEnEdicion(): ?Nota
+    {
+        if ($this->editandoNotaId === null) {
+            return null;
+        }
+
+        return Nota::with('fotos')->where('id', $this->editandoNotaId)->where('persona_id', $this->personaId)->first();
+    }
+
+    /** Cuántas fotos más caben: las que ya tiene la nota que se edita también cuentan. */
+    public function fotosQueCaben(): int
+    {
+        $yaTiene = $this->notaEnEdicion?->fotos->count() ?? 0;
+
+        return max(0, Nota::MAXIMO_FOTOS - $yaTiene - count($this->notaFotos));
     }
 
     /**
@@ -1351,7 +1405,7 @@ class Marcar extends Component
     /** Cierra el recuadro y tira lo escrito. Es el «me equivoqué de persona». */
     public function descartarNota(): void
     {
-        $this->reset(['notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota']);
+        $this->reset(['notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota', 'editandoNotaId']);
         $this->resetValidation(['notaTexto', 'notaFotos', 'fotoNueva']);
     }
 
@@ -1364,7 +1418,7 @@ class Marcar extends Component
             return;
         }
 
-        if (count($this->notaFotos) >= Nota::MAXIMO_FOTOS) {
+        if ($this->fotosQueCaben() <= 0) {
             $this->reset('fotoNueva');
             $this->addError('notaFotos', 'Ya tiene '.Nota::MAXIMO_FOTOS.' fotos, que es el máximo. Quita una para poner otra.');
 
@@ -1423,10 +1477,12 @@ class Marcar extends Component
             return;
         }
 
-        $this->reset(['notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota']);
-        unset($this->notas, $this->cuantasNotas);
+        $editada = $this->editandoNotaId !== null;
 
-        $this->confirmacion = 'Nota guardada'.self::conFotos($nota).' · '.$persona->nombre;
+        $this->reset(['notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota', 'editandoNotaId']);
+        unset($this->notas, $this->cuantasNotas, $this->notaEnEdicion);
+
+        $this->confirmacion = ($editada ? 'Nota editada' : 'Nota guardada'.self::conFotos($nota)).' · '.$persona->nombre;
     }
 
     private static function conFotos(Nota $nota): string
@@ -1441,6 +1497,12 @@ class Marcar extends Component
     /** Si hay algo escrito o una foto puesta: entonces hay una nota que no puede perderse. */
     private function hayNotaPendiente(): bool
     {
+        // Editando: solo hay algo pendiente si de verdad se cambió. Abrirla para leerla y marcar
+        // no es un cambio, y no puede salir un «no cambiaste nada» al pulsar ENTRADA.
+        if ($this->editandoNotaId !== null) {
+            return trim($this->notaTexto) !== trim((string) $this->notaEnEdicion?->texto) || $this->notaFotos !== [];
+        }
+
         return trim($this->notaTexto) !== '' || $this->notaFotos !== [];
     }
 
@@ -1456,7 +1518,7 @@ class Marcar extends Component
         try {
             $this->validate([
                 'notaTexto' => ['required', 'string', 'max:'.Nota::MAXIMO_TEXTO],
-                'notaFotos' => ['array', 'max:'.Nota::MAXIMO_FOTOS],
+                'notaFotos' => ['array', 'max:'.(Nota::MAXIMO_FOTOS - ($this->notaEnEdicion?->fotos->count() ?? 0))],
                 'notaFotos.*' => self::REGLAS_DE_FOTO,
             ], [
                 'notaTexto.required' => 'Describe la situación o el objeto: la foto sola no dice por qué se sacó.',
@@ -1476,6 +1538,17 @@ class Marcar extends Component
     /** @throws ValidationException */
     private function guardarLaNota(Persona $persona, ?Movimiento $movimiento): Nota
     {
+        // Editando: los cambios van a esa nota, no se crea otra (aunque se esté marcando).
+        if ($this->editandoNotaId !== null) {
+            $nota = $this->notaEnEdicion;
+
+            if (! $nota) {
+                throw ValidationException::withMessages(['notaTexto' => 'Esa nota ya no está.']);
+            }
+
+            return app(Notas::class)->editar($nota, $this->notaTexto, $this->notaFotos);
+        }
+
         return app(Notas::class)->anotar($persona, $this->notaTexto, $this->notaFotos, $movimiento);
     }
 
