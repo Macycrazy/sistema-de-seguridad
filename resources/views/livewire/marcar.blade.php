@@ -652,10 +652,10 @@
                  anota al entrar para que lo vea quien esté en la puerta cuando salga. Si hay que
                  buscarlo, no se ve. --}}
             @can('ver-notas')
-                @if ($this->cuantasNotas > 0)
+                @if ($this->notas->isNotEmpty())
                     <div class="mt-5 rounded border border-invitado/40 bg-invitado-suave px-4 py-3">
                         <p class="font-mono text-xs font-bold uppercase tracking-widest text-invitado">
-                            Notas de la puerta ({{ $this->cuantasNotas }})
+                            Notas recientes ({{ $this->notas->count() }})
                         </p>
 
                         <ul class="mt-2 divide-y divide-invitado/20">
@@ -679,12 +679,16 @@
                             @endforeach
                         </ul>
 
-                        @if ($this->cuantasNotas > count($this->notas))
-                            <p class="mt-1 text-xs text-slate-500">
-                                Hay {{ $this->cuantasNotas - count($this->notas) }} más antiguas en su histórico del registro.
-                            </p>
-                        @endif
                     </div>
+                @endif
+
+                {{-- Las viejas no se enseñan, pero se dice que existen: «no hay nada» y «no hay
+                     nada reciente» no son lo mismo. --}}
+                @if ($this->cuantasNotas > $this->notas->count())
+                    <p class="mt-2 text-xs text-slate-500">
+                        {{ $this->cuantasNotas - $this->notas->count() === 1 ? 'Tiene 1 nota anterior' : 'Tiene '.($this->cuantasNotas - $this->notas->count()).' notas anteriores' }}
+                        en su histórico del registro.
+                    </p>
                 @endif
             @endcan
 
@@ -692,7 +696,7 @@
                 <div class="mt-5">
                     @if (! $escribiendoNota)
                         <x-boton variante="secundario" wire:click="abrirNota">
-                            Anotar algo sobre esta persona
+                            Añadir nota
                         </x-boton>
                     @else
                         <div class="rounded border border-slate-300 p-4" x-data="fotoDeNota($wire)">

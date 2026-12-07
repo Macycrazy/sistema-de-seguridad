@@ -64,7 +64,7 @@
         {{-- Lo que la puerta anotó de esta persona, todas las notas, la más nueva arriba. --}}
         @if ($this->notasDelPanel->isNotEmpty())
             <h3 class="mt-5 border-t border-slate-200 pt-4 font-mono text-xs font-semibold uppercase tracking-widest text-invitado">
-                Notas de la puerta ({{ $this->notasDelPanel->count() }})
+                Notas ({{ $this->notasDelPanel->count() }})
             </h3>
 
             <ul class="mt-3 max-h-72 divide-y divide-slate-100 overflow-y-auto">

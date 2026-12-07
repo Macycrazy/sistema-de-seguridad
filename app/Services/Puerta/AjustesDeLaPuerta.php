@@ -23,6 +23,14 @@ class AjustesDeLaPuerta
 
     private const ROSTRO = 'rostros_en_la_puerta';
 
+    private const HORAS_NOTAS = 'puerta_horas_notas';
+
+    /** Cuántas horas sale una nota en la ficha de la puerta, por omisión: un turno largo. */
+    public const HORAS_NOTAS_POR_OMISION = 12;
+
+    /** Lo más que se deja poner: una semana. Más que eso ya no es «reciente» y satura la ficha. */
+    public const HORAS_NOTAS_MAXIMO = 168;
+
     /**
      * Si se ofrece teclear la cédula.
      *
@@ -89,6 +97,27 @@ class AjustesDeLaPuerta
     public function activarReconocimientoFacial(bool $activo): void
     {
         $this->guardar(self::ROSTRO, $activo);
+    }
+
+    /**
+     * Cuántas horas sigue a la vista una nota en la ficha de la puerta.
+     *
+     * «Trajo una caja» importa hasta que esa persona sale; una semana después solo estorba. Pasado
+     * este plazo la nota deja de salir en la puerta, pero NO se borra: sigue en el histórico del
+     * registro, con su foto.
+     */
+    public function horasDeNotasEnLaPuerta(): int
+    {
+        $guardado = Parametro::query()->where('clave', self::HORAS_NOTAS)->value('valor');
+
+        return $guardado === null ? self::HORAS_NOTAS_POR_OMISION : max(1, (int) $guardado);
+    }
+
+    public function cambiarHorasDeNotas(int $horas): void
+    {
+        $horas = max(1, min(self::HORAS_NOTAS_MAXIMO, $horas));
+
+        Parametro::updateOrCreate(['clave' => self::HORAS_NOTAS], ['valor' => $horas]);
     }
 
     private function valor(string $clave, bool $porOmision): bool

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Notas;
 
+use App\Livewire\Ajustes\AtajosDeLaPuerta;
 use App\Livewire\Marcar;
 use App\Livewire\Registro\RegistroDelDia;
 use App\Models\Bitacora;
@@ -143,7 +144,7 @@ class NotasDeLaPuertaTest extends TestCase
         Nota::create(['persona_id' => $persona->id, 'texto' => 'Trajo una caja: revisar al salir', 'usuario_nombre' => 'Otro guardia']);
 
         $this->enLaPuerta()
-            ->assertSee('Notas de la puerta (1)')
+            ->assertSee('Notas recientes (1)')
             ->assertSee('Trajo una caja: revisar al salir')
             ->assertSee('Otro guardia');
     }
@@ -172,7 +173,7 @@ class NotasDeLaPuertaTest extends TestCase
         );
 
         $this->enLaPuerta()
-            ->assertDontSee('Anotar algo sobre esta persona')
+            ->assertDontSee('Añadir nota')
             ->set('notaTexto', 'Trajo una caja')
             ->call('guardarNota')
             ->assertHasErrors('notaTexto');
@@ -200,7 +201,60 @@ class NotasDeLaPuertaTest extends TestCase
 
         Livewire::test(RegistroDelDia::class)
             ->call('abrirPanel', (string) $persona->id)
-            ->assertSee('Notas de la puerta (1)')
+            ->assertSee('Notas (1)')
             ->assertSee('Trajo una caja');
+    }
+
+    public function test_el_formulario_solo_sale_al_tocar_anadir_nota(): void
+    {
+        $this->trabajador();
+
+        $this->enLaPuerta()
+            ->assertSee('Añadir nota')
+            ->assertDontSee('¿Qué pasó?')
+            ->call('abrirNota')
+            ->assertSee('¿Qué pasó?');
+    }
+
+    public function test_pasado_el_plazo_la_nota_ya_no_sale_en_la_puerta_pero_sigue_en_el_historico(): void
+    {
+        $persona = $this->trabajador();
+        $vieja = Nota::create(['persona_id' => $persona->id, 'texto' => 'Caja de la semana pasada', 'usuario_nombre' => 'X']);
+        $vieja->forceFill(['created_at' => now()->subHours(13)])->save();
+        Nota::create(['persona_id' => $persona->id, 'texto' => 'Bolso de hoy', 'usuario_nombre' => 'X']);
+
+        // 12 h por omisión: la de hace 13 h ya no se ve en la puerta, pero se dice que existe.
+        $this->enLaPuerta()
+            ->assertSee('Bolso de hoy')
+            ->assertDontSee('Caja de la semana pasada')
+            ->assertSee('Tiene 1 nota anterior');
+
+        // En el histórico del registro siguen las dos.
+        $this->actingAs(User::factory()->create(['rol' => Rol::administrador()]));
+        Livewire::test(RegistroDelDia::class)
+            ->call('abrirPanel', (string) $persona->id)
+            ->assertSee('Caja de la semana pasada')
+            ->assertSee('Bolso de hoy');
+        $this->assertSame(2, Nota::count());
+    }
+
+    public function test_el_plazo_se_cambia_desde_ajustes(): void
+    {
+        $persona = $this->trabajador();
+        $nota = Nota::create(['persona_id' => $persona->id, 'texto' => 'Caja de anteayer', 'usuario_nombre' => 'X']);
+        $nota->forceFill(['created_at' => now()->subHours(40)])->save();
+
+        $this->actingAs(User::factory()->create(['rol' => Rol::administrador()]));
+        Livewire::test(AtajosDeLaPuerta::class)
+            ->set('horasNotas', 48)
+            ->call('guardarHorasNotas')
+            ->assertHasNoErrors();
+
+        $this->enLaPuerta()->assertSee('Caja de anteayer');
+
+        Livewire::test(AtajosDeLaPuerta::class)
+            ->set('horasNotas', 0)
+            ->call('guardarHorasNotas')
+            ->assertHasErrors('horasNotas');
     }
 }

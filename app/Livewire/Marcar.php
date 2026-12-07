@@ -1273,14 +1273,12 @@ class Marcar extends Component
         );
     }
 
-    /** Cuántas notas se enseñan en la ficha. Las demás, en el histórico del registro. */
-    public const NOTAS_EN_PANTALLA = 5;
-
     /**
-     * Lo último que la puerta anotó de quien está en pantalla.
+     * Las notas RECIENTES de quien está en pantalla: las de las últimas horas (Ajustes → Puerta).
      *
-     * Va en la ficha y no escondido: «trajo una caja» se anota al entrar para que lo vea el que
-     * esté en la puerta cuando salga.
+     * Van en la ficha y no escondidas: «trajo una caja» se anota al entrar para que lo vea el que
+     * esté en la puerta cuando salga. Pasado el plazo dejan de salir aquí, para no saturar la
+     * ficha, pero siguen enteras en el histórico del registro.
      *
      * @return Collection<int, Nota>
      */
@@ -1291,9 +1289,16 @@ class Marcar extends Component
             return collect();
         }
 
-        return app(Notas::class)->de($this->personaId, self::NOTAS_EN_PANTALLA);
+        return app(Notas::class)->recientesDe($this->personaId, $this->horasDeNotas());
     }
 
+    #[Computed]
+    public function horasDeNotas(): int
+    {
+        return app(AjustesDeLaPuerta::class)->horasDeNotasEnLaPuerta();
+    }
+
+    /** Todas las que tiene, recientes o no: para decir cuántas más hay en el histórico. */
     #[Computed]
     public function cuantasNotas(): int
     {

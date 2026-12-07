@@ -25,6 +25,9 @@ class AtajosDeLaPuerta extends Component
 
     public string $aviso = '';
 
+    /** Cuántas horas sale una nota en la ficha de la puerta. Ver AjustesDeLaPuerta. */
+    public int|string $horasNotas = AjustesDeLaPuerta::HORAS_NOTAS_POR_OMISION;
+
     public function boot(): void
     {
         Gate::authorize('ver-ajustes');
@@ -37,6 +40,23 @@ class AtajosDeLaPuerta extends Component
         $this->cedula = $ajustes->tecleoDeCedula();
         $this->escaner = $ajustes->escanerDeCarnet();
         $this->rostro = $ajustes->reconocimientoFacial();
+        $this->horasNotas = $ajustes->horasDeNotasEnLaPuerta();
+    }
+
+    public function guardarHorasNotas(): void
+    {
+        Gate::authorize('gestionar-ajustes');
+
+        $this->validate([
+            'horasNotas' => ['required', 'integer', 'min:1', 'max:'.AjustesDeLaPuerta::HORAS_NOTAS_MAXIMO],
+        ], [
+            'horasNotas.*' => 'Pon un número de horas entre 1 y '.AjustesDeLaPuerta::HORAS_NOTAS_MAXIMO.'.',
+        ]);
+
+        app(AjustesDeLaPuerta::class)->cambiarHorasDeNotas((int) $this->horasNotas);
+        $this->horasNotas = app(AjustesDeLaPuerta::class)->horasDeNotasEnLaPuerta();
+
+        $this->aviso = "Guardado. Las notas saldrán en la puerta durante {$this->horasNotas} h; después, solo en el histórico.";
     }
 
     public function alternar(string $cual): void

@@ -92,6 +92,24 @@ class Notas
             ->get();
     }
 
+    /**
+     * Las notas de las últimas horas: las que se enseñan en la puerta. Las más viejas siguen en
+     * el histórico del registro, no se borran.
+     *
+     * @return Collection<int, Nota>
+     */
+    public function recientesDe(Persona|int $persona, int $horas): Collection
+    {
+        $id = $persona instanceof Persona ? $persona->id : $persona;
+
+        return Nota::query()
+            ->where('persona_id', $id)
+            ->where('created_at', '>=', now()->subHours($horas))
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+    }
+
     public function cuantasDe(Persona|int $persona): int
     {
         $id = $persona instanceof Persona ? $persona->id : $persona;

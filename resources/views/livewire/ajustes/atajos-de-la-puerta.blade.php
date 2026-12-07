@@ -60,4 +60,27 @@
         No se pueden apagar los dos primeros a la vez: la puerta se quedaría sin forma de marcar a nadie.
         La cara no cuenta para eso —se queda sin servir el día que se vacíe el índice—.
     </p>
+
+    {{-- Cuánto tiempo sale una nota («trajo una caja») en la ficha de la puerta. Pasado ese
+         tiempo deja de verse ahí para no saturar, pero sigue en el histórico del registro. --}}
+    <div class="mt-6 rounded border border-slate-200 px-4 py-3">
+        <label for="horas-notas" class="block font-semibold text-slate-900">Notas en la puerta</label>
+        <p class="mt-0.5 text-sm text-slate-600">
+            Cuántas horas se ve una nota en la ficha de la persona. Después ya no sale en la puerta,
+            pero queda guardada en su histórico del registro, con la foto.
+        </p>
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+            <input id="horas-notas" type="number" min="1" max="{{ \App\Services\Puerta\AjustesDeLaPuerta::HORAS_NOTAS_MAXIMO }}"
+                   wire:model="horasNotas"
+                   @cannot('gestionar-ajustes') disabled @endcannot
+                   class="w-24 rounded border border-slate-300 px-3 py-2 text-sm focus:border-parte1 focus:outline-none focus:ring-2 focus:ring-parte1/25">
+            <span class="text-sm text-slate-600">horas</span>
+            @can('gestionar-ajustes')
+                <x-boton tamano="chico" wire:click="guardarHorasNotas">Guardar</x-boton>
+            @endcan
+        </div>
+        @error('horasNotas')
+            <p class="mt-1 text-sm font-semibold text-alto">{{ $message }}</p>
+        @enderror
+    </div>
 </div>
