@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Lo que la puerta anotó sobre una persona: «trajo una caja», con la foto si se sacó.
@@ -20,11 +21,13 @@ class Nota extends Model
     /** Carpeta de las fotos de las notas, en el disco «local» (privado), como las de las personas. */
     public const CARPETA_FOTOS = 'notas';
 
+    /** Cuántas fotos admite una nota: la caja, lo que hay dentro, la etiqueta… y no más. */
+    public const MAXIMO_FOTOS = 4;
+
     protected $fillable = [
         'persona_id',
         'movimiento_id',
         'texto',
-        'foto_ruta',
         'usuario_id',
         'usuario_nombre',
         'quitada_en',
@@ -58,9 +61,15 @@ class Nota extends Model
         return $this->belongsTo(User::class, 'usuario_id');
     }
 
+    /** Sus fotos, en el orden en que se pusieron. */
+    public function fotos(): HasMany
+    {
+        return $this->hasMany(FotoDeNota::class)->orderBy('orden')->orderBy('id');
+    }
+
     public function tieneFoto(): bool
     {
-        return $this->foto_ruta !== null && $this->foto_ruta !== '';
+        return $this->fotos->isNotEmpty();
     }
 
     /**

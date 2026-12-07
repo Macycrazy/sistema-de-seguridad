@@ -54,8 +54,8 @@ Route::middleware('auth')->group(function () {
     // foto, y eso una ruta no lo sabe.
     Route::get('/personas/{persona}/foto', FotoPersonaController::class)->name('persona.foto');
 
-    // La foto de una nota de la puerta («trajo una caja»). El permiso lo revisa el controlador.
-    Route::get('/notas/{nota}/foto', FotoNotaController::class)->name('nota.foto');
+    // Una foto de una nota de la puerta («trajo una caja»). El permiso lo revisa el controlador.
+    Route::get('/notas/fotos/{foto}', FotoNotaController::class)->name('nota.foto');
 
     /*
      * De aquí para abajo se pide un PERMISO, no un rol. Quién tiene cada permiso sale de la tabla

@@ -25,12 +25,22 @@ use Illuminate\Validation\ValidationException;
 class Notas
 {
     /**
-     * Deja una nota sobre la persona, con su foto si la hay.
+     * Deja una nota sobre la persona, con sus fotos si las hay (hasta Nota::MAXIMO_FOTOS).
      *
-     * @throws ValidationException si el texto viene vacío o es demasiado largo.
+     * @param  array<int, UploadedFile>  $fotos
+     *
+     * @throws ValidationException si el texto viene vacío, es demasiado largo o sobran fotos.
      */
-    public function anotar(Persona $persona, string $texto, ?UploadedFile $foto = null, ?Movimiento $movimiento = null): Nota
+    public function anotar(Persona $persona, string $texto, array $fotos = [], ?Movimiento $movimiento = null): Nota
     {
+        $fotos = array_values(array_filter($fotos));
+
+        if (count($fotos) > Nota::MAXIMO_FOTOS) {
+            throw ValidationException::withMessages([
+                'notaFotos' => 'Una nota lleva como mucho '.Nota::MAXIMO_FOTOS.' fotos.',
+            ]);
+        }
+
         $texto = trim($texto);
 
         if ($texto === '') {
@@ -45,34 +55,49 @@ class Notas
             ]);
         }
 
-        // La foto se escribe ANTES de la fila, y si la fila falla se borra: así no queda ni una
-        // nota que apunta a una foto que no está, ni una foto suelta que no es de nadie.
-        $ruta = $foto ? $this->guardarFoto($foto, $persona) : null;
+        // Las fotos se escriben ANTES de las filas, y si algo falla se borran todas: así no queda
+        // ni una nota que apunta a fotos que no están, ni fotos sueltas que no son de nadie.
+        $rutas = [];
 
         try {
-            $nota = DB::transaction(fn () => Nota::create([
-                'persona_id' => $persona->id,
-                'movimiento_id' => $movimiento?->id,
-                'texto' => $texto,
-                'foto_ruta' => $ruta,
-                'usuario_id' => auth()->id(),
-                'usuario_nombre' => auth()->user()?->nombre ?? auth()->user()?->usuario,
-            ]));
-        } catch (\Throwable $e) {
-            if ($ruta !== null) {
-                Storage::disk('local')->delete($ruta);
+            foreach ($fotos as $foto) {
+                $rutas[] = $this->guardarFoto($foto, $persona);
             }
+
+            $nota = DB::transaction(function () use ($persona, $movimiento, $texto, $rutas) {
+                $nota = Nota::create([
+                    'persona_id' => $persona->id,
+                    'movimiento_id' => $movimiento?->id,
+                    'texto' => $texto,
+                    'usuario_id' => auth()->id(),
+                    'usuario_nombre' => auth()->user()?->nombre ?? auth()->user()?->usuario,
+                ]);
+
+                foreach ($rutas as $i => $ruta) {
+                    $nota->fotos()->create(['ruta' => $ruta, 'orden' => $i + 1]);
+                }
+
+                return $nota;
+            });
+        } catch (\Throwable $e) {
+            Storage::disk('local')->delete($rutas);
 
             throw $e;
         }
 
+        $cuantas = count($rutas);
+
         app(Auditoria::class)->anota(
             Auditoria::ANOTO_NOTA,
             $persona->cedulaCompleta(),
-            Str::limit($texto, 120).($ruta ? ' · con foto' : ''),
+            Str::limit($texto, 120).match (true) {
+                $cuantas === 0 => '',
+                $cuantas === 1 => ' · con 1 foto',
+                default => " · con {$cuantas} fotos",
+            },
         );
 
-        return $nota;
+        return $nota->load('fotos');
     }
 
     /**
@@ -85,6 +110,7 @@ class Notas
         $id = $persona instanceof Persona ? $persona->id : $persona;
 
         return Nota::query()
+            ->with('fotos')
             ->where('persona_id', $id)
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -103,6 +129,7 @@ class Notas
         $id = $persona instanceof Persona ? $persona->id : $persona;
 
         return Nota::query()
+            ->with('fotos')
             ->where('persona_id', $id)
             ->where('created_at', '>=', now()->subHours($horas))
             ->whereNull('quitada_en')
@@ -152,7 +179,7 @@ class Notas
             'image/png' => 'png',
             'image/webp' => 'webp',
             default => throw ValidationException::withMessages([
-                'notaFoto' => 'La foto tiene que ser JPG, PNG o WebP.',
+                'notaFotos' => 'Las fotos tienen que ser JPG, PNG o WebP.',
             ]),
         };
 

@@ -7,7 +7,7 @@
  * Si el navegador no puede achicarla (un formato raro, poca memoria), se sube tal cual: perder la
  * foto sería peor que subirla grande. El servidor la revisa igual.
  *
- * Se usa con x-data="fotoDeNota($wire)" y un <input type="file" x-on:change="elegir($event)">.
+ * Se usa con x-data="fotoDeNota($wire)" y un <input type="file" x-on:change="elegir($event, cuantasCaben)">.
  */
 const LADO_MAXIMO = 1600;
 const CALIDAD = 0.85;
@@ -16,34 +16,58 @@ export function fotoDeNota(wire) {
     return {
         subiendo: false,
         progreso: 0,
+        // «Subiendo 2 de 3»: con varias fotos elegidas en la galería, que se vea que avanza.
+        actual: 0,
+        total: 0,
         error: '',
 
-        async elegir(evento) {
-            const archivo = evento.target.files?.[0];
+        /**
+         * Sube las fotos elegidas de una en una, cada una achicada. «caben» es cuántas admite aún
+         * la nota: si se eligen más, las sobrantes se dejan fuera y se dice.
+         */
+        async elegir(evento, caben) {
+            const archivos = Array.from(evento.target.files || []);
             evento.target.value = '';
-            if (!archivo) return;
+            if (archivos.length === 0) return;
 
             this.error = '';
-            this.subiendo = true;
-            this.progreso = 0;
+            const aSubir = archivos.slice(0, Math.max(0, caben));
 
-            let paraSubir = archivo;
-            try {
-                paraSubir = (await achicar(archivo)) || archivo;
-            } catch (e) {
-                paraSubir = archivo;
+            if (aSubir.length < archivos.length) {
+                this.error = `Solo caben ${caben} más: se tomaron las primeras.`;
             }
 
-            wire.upload(
-                'notaFoto',
-                paraSubir,
-                () => { this.subiendo = false; },
-                () => {
-                    this.subiendo = false;
-                    this.error = 'No se pudo subir la foto. Prueba otra vez.';
-                },
-                (e) => { this.progreso = e.detail.progress; },
-            );
+            this.subiendo = true;
+            this.total = aSubir.length;
+
+            for (let i = 0; i < aSubir.length; i++) {
+                this.actual = i + 1;
+                this.progreso = 0;
+
+                let paraSubir = aSubir[i];
+                try {
+                    paraSubir = (await achicar(aSubir[i])) || aSubir[i];
+                } catch (e) {
+                    paraSubir = aSubir[i];
+                }
+
+                const bien = await new Promise((listo) => {
+                    wire.upload(
+                        'fotoNueva',
+                        paraSubir,
+                        () => listo(true),
+                        () => listo(false),
+                        (e) => { this.progreso = e.detail.progress; },
+                    );
+                });
+
+                if (!bien) {
+                    this.error = 'No se pudo subir una foto. Prueba otra vez.';
+                    break;
+                }
+            }
+
+            this.subiendo = false;
         },
     };
 }

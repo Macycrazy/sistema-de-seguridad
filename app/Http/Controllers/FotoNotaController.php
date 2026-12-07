@@ -2,24 +2,24 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Nota;
+use App\Models\FotoDeNota;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Entrega la foto de una nota. Igual que las de las personas: no hay carpeta pública, solo esta
+ * Entrega una foto de una nota. Igual que las de las personas: no hay carpeta pública, solo esta
  * ruta, y aquí va el permiso.
  */
 class FotoNotaController extends Controller
 {
-    public function __invoke(Nota $nota): StreamedResponse
+    public function __invoke(FotoDeNota $foto): StreamedResponse
     {
         Gate::authorize('ver-notas');
 
-        abort_unless($nota->tieneFoto() && Storage::disk('local')->exists($nota->foto_ruta), 404);
+        abort_unless(Storage::disk('local')->exists($foto->ruta), 404);
 
-        return Storage::disk('local')->response($nota->foto_ruta, headers: [
+        return Storage::disk('local')->response($foto->ruta, headers: [
             'Cache-Control' => 'private, no-store, max-age=0',
         ]);
     }

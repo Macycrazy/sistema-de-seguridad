@@ -661,14 +661,7 @@
                         <ul class="mt-2 divide-y divide-invitado/20">
                             @foreach ($this->notas as $nota)
                                 <li wire:key="nota-{{ $nota->id }}" class="flex gap-3 py-2">
-                                    @if ($nota->tieneFoto())
-                                        <a href="{{ route('nota.foto', $nota) }}" target="_blank" rel="noopener"
-                                           class="shrink-0" aria-label="Ver la foto de la nota en grande">
-                                            <img src="{{ route('nota.foto', $nota) }}" alt="Foto de la nota"
-                                                 loading="lazy" class="h-16 w-16 rounded object-cover ring-1 ring-invitado/30">
-                                        </a>
-                                    @endif
-                                    <div class="min-w-0">
+                                    <div class="min-w-0 flex-1">
                                         <p class="whitespace-pre-line break-words text-sm text-slate-800">{{ $nota->texto }}</p>
                                         <p class="mt-0.5 font-mono text-[11px] text-slate-500">
                                             {{ $nota->created_at->isToday() ? 'Hoy' : $nota->created_at->format('d/m/Y') }}
@@ -678,6 +671,19 @@
                                         <p class="mt-0.5 text-[11px] font-semibold text-invitado">
                                             Se deja de ver aquí en {{ $nota->tiempoEnLaPuerta($this->horasDeNotas) }}
                                         </p>
+                                        {{-- Sus fotos en fila, debajo del texto. Tocar una la abre en grande. --}}
+                                        @if ($nota->tieneFoto())
+                                            <div class="mt-2 flex flex-wrap gap-2">
+                                                @foreach ($nota->fotos as $foto)
+                                                    <a href="{{ route('nota.foto', $foto) }}" target="_blank" rel="noopener"
+                                                       wire:key="nota-foto-{{ $foto->id }}"
+                                                       aria-label="Ver la foto {{ $loop->iteration }} en grande">
+                                                        <img src="{{ route('nota.foto', $foto) }}" alt="Foto {{ $loop->iteration }} de la nota"
+                                                             loading="lazy" class="h-16 w-16 rounded object-cover ring-1 ring-invitado/30">
+                                                    </a>
+                                                @endforeach
+                                            </div>
+                                        @endif
                                     </div>
                                     {{-- Quitarla de la puerta antes de tiempo. No se borra: sigue en el
                                          histórico con quién la quitó. --}}
@@ -732,42 +738,67 @@
                                 <p class="mt-1 text-sm font-semibold text-alto">{{ $message }}</p>
                             @enderror
 
-                            {{-- La foto: sacarla en el momento, o elegir una que ya está en el teléfono.
+                            {{-- Las fotos (hasta 4): sacarlas en el momento, o elegir las que ya están en el teléfono.
                                  Las dos, porque a veces la foto ya se tomó antes —al llegar, con la
                                  persona aún en la puerta— y no se le va a pedir a nadie que vuelva a
                                  bajar lo que trae para repetirla. «capture» abre directo la cámara
                                  trasera; sin él, el teléfono ofrece la galería. --}}
+                            @php
+                                $caben = \App\Models\Nota::MAXIMO_FOTOS - count($notaFotos);
+                                $botonFoto = 'inline-flex cursor-pointer items-center justify-center gap-2 rounded border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold tracking-wide text-slate-700 hover:bg-slate-50';
+                            @endphp
+
+                            {{-- Las que ya están puestas, cada una con su «Quitar». --}}
+                            @if ($notaFotos !== [])
+                                <div class="mt-3 flex flex-wrap gap-3">
+                                    @foreach ($notaFotos as $i => $foto)
+                                        <div class="flex flex-col items-center gap-1" wire:key="foto-puesta-{{ $i }}-{{ $foto->getFilename() }}">
+                                            @if (method_exists($foto, 'isPreviewable') && $foto->isPreviewable())
+                                                <img src="{{ $foto->temporaryUrl() }}" alt="Foto {{ $i + 1 }} que se va a guardar"
+                                                     class="h-20 w-20 rounded object-cover ring-1 ring-slate-300">
+                                            @else
+                                                <span class="flex h-20 w-20 items-center justify-center rounded bg-slate-100 text-xs text-slate-500">Foto {{ $i + 1 }}</span>
+                                            @endif
+                                            <x-boton variante="secundario" tamano="chico" wire:click="quitarFotoNota({{ $i }})">
+                                                Quitar
+                                            </x-boton>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @endif
+
                             <div class="mt-3 flex flex-wrap items-center gap-3">
-                                @if ($notaFoto && method_exists($notaFoto, 'isPreviewable') && $notaFoto->isPreviewable())
-                                    <img src="{{ $notaFoto->temporaryUrl() }}" alt="La foto que se va a guardar"
-                                         class="h-20 w-20 rounded object-cover ring-1 ring-slate-300">
-                                    <x-boton variante="secundario" tamano="chico" wire:click="quitarFotoNota">
-                                        Quitar la foto
-                                    </x-boton>
-                                @else
-                                    @php
-                                        $botonFoto = 'inline-flex cursor-pointer items-center justify-center gap-2 rounded border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold tracking-wide text-slate-700 hover:bg-slate-50';
-                                    @endphp
-                                    <span x-show="subiendo" x-cloak class="text-sm font-semibold text-slate-600">
-                                        Subiendo la foto… <span x-text="progreso"></span>%
-                                    </span>
+                                <span x-show="subiendo" x-cloak class="text-sm font-semibold text-slate-600">
+                                    Subiendo <span x-show="total > 1">la <span x-text="actual"></span> de <span x-text="total"></span></span><span x-show="total <= 1">la foto</span>…
+                                    <span x-text="progreso"></span>%
+                                </span>
+
+                                @if ($caben > 0)
                                     <label class="{{ $botonFoto }}" x-show="! subiendo">
                                         <input type="file" accept="image/*" capture="environment" class="sr-only"
-                                               x-on:change="elegir($event)">
+                                               x-on:change="elegir($event, {{ $caben }})">
                                         Sacar foto
                                     </label>
+                                    {{-- Sin «capture» y con «multiple»: abre la galería y deja marcar varias. --}}
                                     <label class="{{ $botonFoto }}" x-show="! subiendo">
-                                        <input type="file" accept="image/*" class="sr-only"
-                                               x-on:change="elegir($event)">
+                                        <input type="file" accept="image/*" multiple class="sr-only"
+                                               x-on:change="elegir($event, {{ $caben }})">
                                         Elegir de la galería
                                     </label>
-                                    <span class="text-xs text-slate-500" x-show="! subiendo">Opcional.</span>
                                 @endif
+                                <span class="text-xs text-slate-500" x-show="! subiendo">
+                                    {{ count($notaFotos) }} de {{ \App\Models\Nota::MAXIMO_FOTOS }} fotos · opcionales.
+                                </span>
                             </div>
                             <p x-show="error" x-text="error" x-cloak class="mt-1 text-sm font-semibold text-alto"></p>
-                            @error('notaFoto')
-                                <p class="mt-1 text-sm font-semibold text-alto">{{ $message }}</p>
-                            @enderror
+                            @foreach (['notaFotos', 'fotoNueva'] as $campo)
+                                @error($campo)
+                                    <p class="mt-1 text-sm font-semibold text-alto">{{ $message }}</p>
+                                @enderror
+                            @endforeach
+                            @if ($errors->has('notaFotos.*'))
+                                <p class="mt-1 text-sm font-semibold text-alto">{{ $errors->first('notaFotos.*') }}</p>
+                            @endif
 
                             <div class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
                                 <x-boton wire:click="guardarNota" wire:loading.attr="disabled" x-bind:disabled="subiendo">

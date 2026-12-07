@@ -73,7 +73,7 @@ class NotasDeLaPuertaTest extends TestCase
         $this->enLaPuerta()
             ->call('abrirNota')
             ->set('notaTexto', 'Trajo una caja grande')
-            ->set('notaFoto', $this->foto())
+            ->set('fotoNueva', $this->foto())
             ->call('guardarNota')
             ->assertHasNoErrors()
             ->assertSet('notaTexto', '')
@@ -85,8 +85,9 @@ class NotasDeLaPuertaTest extends TestCase
         $this->assertSame($this->vigilante->id, $nota->usuario_id);
         $this->assertSame('Pedro Guardia', $nota->usuario_nombre);
         $this->assertNull($nota->movimiento_id);
-        Storage::disk('local')->assertExists($nota->foto_ruta);
-        $this->assertStringStartsWith(Nota::CARPETA_FOTOS.'/', $nota->foto_ruta);
+        $this->assertCount(1, $nota->fotos);
+        Storage::disk('local')->assertExists($nota->fotos[0]->ruta);
+        $this->assertStringStartsWith(Nota::CARPETA_FOTOS.'/', $nota->fotos[0]->ruta);
 
         // Anotar no es marcar.
         $this->assertSame(0, Movimiento::count());
@@ -115,7 +116,7 @@ class NotasDeLaPuertaTest extends TestCase
 
         $this->enLaPuerta()
             ->call('abrirNota')
-            ->set('notaFoto', $this->foto())
+            ->set('fotoNueva', $this->foto())
             ->call('marcarEntrada')
             ->assertHasErrors('notaTexto');
 
@@ -131,9 +132,13 @@ class NotasDeLaPuertaTest extends TestCase
         $this->enLaPuerta()
             ->call('abrirNota')
             ->set('notaTexto', 'Trajo una caja')
-            ->set('notaFoto', UploadedFile::fake()->create('virus.php', 10, 'application/x-php'))
-            ->call('guardarNota')
-            ->assertHasErrors('notaFoto');
+            ->set('fotoNueva', UploadedFile::fake()->create('virus.php', 10, 'application/x-php'))
+            ->assertHasErrors('fotoNueva')
+            ->assertSet('notaFotos', [])
+            ->call('guardarNota');
+
+        $this->assertCount(0, Nota::sole()->fotos);
+        Nota::query()->delete();
 
         $this->assertSame(0, Nota::count());
     }
@@ -185,12 +190,13 @@ class NotasDeLaPuertaTest extends TestCase
     {
         $persona = $this->trabajador();
         Storage::disk('local')->put('notas/x.jpg', 'bytes');
-        $nota = Nota::create(['persona_id' => $persona->id, 'texto' => 'Caja', 'foto_ruta' => 'notas/x.jpg']);
+        $nota = Nota::create(['persona_id' => $persona->id, 'texto' => 'Caja']);
+        $foto = $nota->fotos()->create(['ruta' => 'notas/x.jpg', 'orden' => 1]);
 
-        $this->get(route('nota.foto', $nota))->assertOk();
+        $this->get(route('nota.foto', $foto))->assertOk();
 
         auth()->logout();
-        $this->get(route('nota.foto', $nota))->assertRedirect();
+        $this->get(route('nota.foto', $foto))->assertRedirect();
     }
 
     public function test_el_historico_del_registro_muestra_las_notas(): void
@@ -309,5 +315,35 @@ class NotasDeLaPuertaTest extends TestCase
         $this->enLaPuerta()->call('quitarNota', $nota->id);
 
         $this->assertNull($nota->refresh()->quitada_en);
+    }
+
+    public function test_una_nota_lleva_hasta_cuatro_fotos_y_ni_una_mas(): void
+    {
+        $this->trabajador();
+
+        $pantalla = $this->enLaPuerta()->call('abrirNota')->set('notaTexto', 'Caja con equipos');
+
+        for ($i = 0; $i < Nota::MAXIMO_FOTOS; $i++) {
+            $pantalla->set('fotoNueva', $this->foto())->assertHasNoErrors();
+        }
+
+        $pantalla->assertCount('notaFotos', 4)
+            ->assertSee('4 de 4 fotos')
+            ->assertDontSee('Elegir de la galería')
+            // La quinta no entra: se dice y la lista se queda en cuatro.
+            ->set('fotoNueva', $this->foto())
+            ->assertHasErrors('notaFotos')
+            ->assertCount('notaFotos', 4)
+            // Quitar una deja sitio otra vez.
+            ->call('quitarFotoNota', 1)
+            ->assertCount('notaFotos', 3)
+            ->call('guardarNota')
+            ->assertHasNoErrors();
+
+        $nota = Nota::sole();
+        $this->assertSame([1, 2, 3], $nota->fotos->pluck('orden')->all());
+        foreach ($nota->fotos as $foto) {
+            Storage::disk('local')->assertExists($foto->ruta);
+        }
     }
 }

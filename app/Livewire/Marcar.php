@@ -26,6 +26,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 
 /**
@@ -171,8 +172,18 @@ class Marcar extends Component
      */
     public string $notaTexto = '';
 
-    /** La foto de la nota, tal como llegó del teléfono. Opcional. */
-    public $notaFoto = null;
+    /**
+     * Las fotos de la nota (hasta Nota::MAXIMO_FOTOS), tal como llegaron del teléfono. Opcionales.
+     *
+     * @var array<int, TemporaryUploadedFile>
+     */
+    public array $notaFotos = [];
+
+    /**
+     * Por donde entra cada foto, de una en una: el teléfono la sube aquí y updatedFotoNueva() la
+     * pasa a la lista. Así se pueden mezclar la cámara y la galería sin que una pise a la otra.
+     */
+    public $fotoNueva = null;
 
     /** Si el recuadro de la nota está abierto. Cerrado por omisión: casi nadie trae nota. */
     public bool $escribiendoNota = false;
@@ -512,7 +523,7 @@ class Marcar extends Component
 
         // La nota a medio escribir es de quien estaba: si aparece otro, no se le pega.
         if ($this->personaId !== $persona->id) {
-            $this->reset(['notaTexto', 'notaFoto', 'escribiendoNota']);
+            $this->reset(['notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota']);
         }
 
         $this->personaId = $persona->id;
@@ -1119,7 +1130,7 @@ class Marcar extends Component
         }
 
         if ($nota !== null) {
-            $confirmacion .= ' · nota guardada'.($nota->tieneFoto() ? ' con foto' : '');
+            $confirmacion .= ' · nota guardada'.self::conFotos($nota);
         }
 
         $this->limpiar();
@@ -1257,7 +1268,7 @@ class Marcar extends Component
             'cedula', 'nacionalidad', 'personaId', 'invitadoNuevo', 'avisoInvitado', 'nombre',
             'motivo', 'piso', 'nivel', 'pisoAMano', 'confirmacion',
             'vehiculoEntrada', 'placaNueva', 'tipoNuevo', 'vehiculosSalida', 'otroVehiculoSalida',
-            'paseEntrada', 'devuelvePase', 'notaTexto', 'notaFoto', 'escribiendoNota',
+            'paseEntrada', 'devuelvePase', 'notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota',
         ]);
         $this->resetValidation();
 
@@ -1340,14 +1351,53 @@ class Marcar extends Component
     /** Cierra el recuadro y tira lo escrito. Es el «me equivoqué de persona». */
     public function descartarNota(): void
     {
-        $this->reset(['notaTexto', 'notaFoto', 'escribiendoNota']);
-        $this->resetValidation(['notaTexto', 'notaFoto']);
+        $this->reset(['notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota']);
+        $this->resetValidation(['notaTexto', 'notaFotos', 'fotoNueva']);
     }
 
-    public function quitarFotoNota(): void
+    /** Llega una foto: se revisa y se suma a la lista, si aún cabe. */
+    public function updatedFotoNueva(): void
     {
-        $this->reset('notaFoto');
-        $this->resetValidation('notaFoto');
+        $this->resetValidation(['fotoNueva', 'notaFotos']);
+
+        if ($this->fotoNueva === null) {
+            return;
+        }
+
+        if (count($this->notaFotos) >= Nota::MAXIMO_FOTOS) {
+            $this->reset('fotoNueva');
+            $this->addError('notaFotos', 'Ya tiene '.Nota::MAXIMO_FOTOS.' fotos, que es el máximo. Quita una para poner otra.');
+
+            return;
+        }
+
+        $this->validate(
+            ['fotoNueva' => self::REGLAS_DE_FOTO],
+            self::mensajesDeFoto('fotoNueva'),
+        );
+
+        $this->notaFotos[] = $this->fotoNueva;
+        $this->reset('fotoNueva');
+    }
+
+    public function quitarFotoNota(int $indice): void
+    {
+        unset($this->notaFotos[$indice]);
+        $this->notaFotos = array_values($this->notaFotos);
+        $this->resetValidation(['notaFotos', 'fotoNueva']);
+    }
+
+    /** 12 MB: lo que pesa la foto de un teléfono sin achicar, si el navegador no pudo. */
+    private const REGLAS_DE_FOTO = ['image', 'mimes:jpg,jpeg,png,webp', 'max:12288'];
+
+    /** @return array<string, string> */
+    private static function mensajesDeFoto(string $campo): array
+    {
+        return [
+            "{$campo}.image" => 'Eso no es una foto.',
+            "{$campo}.mimes" => 'La foto tiene que ser JPG, PNG o WebP.',
+            "{$campo}.max" => 'La foto pesa demasiado (máximo 12 MB).',
+        ];
     }
 
     /** Guarda la nota sin marcar nada: no todo lo que se anota pasa al cruzar la puerta. */
@@ -1359,7 +1409,7 @@ class Marcar extends Component
             return;
         }
 
-        $this->resetValidation(['notaTexto', 'notaFoto']);
+        $this->resetValidation(['notaTexto', 'notaFotos', 'fotoNueva']);
 
         if (! $this->notaValida()) {
             return;
@@ -1373,16 +1423,25 @@ class Marcar extends Component
             return;
         }
 
-        $this->reset(['notaTexto', 'notaFoto', 'escribiendoNota']);
+        $this->reset(['notaTexto', 'notaFotos', 'fotoNueva', 'escribiendoNota']);
         unset($this->notas, $this->cuantasNotas);
 
-        $this->confirmacion = 'Nota guardada'.($nota->tieneFoto() ? ' con foto' : '').' · '.$persona->nombre;
+        $this->confirmacion = 'Nota guardada'.self::conFotos($nota).' · '.$persona->nombre;
+    }
+
+    private static function conFotos(Nota $nota): string
+    {
+        return match ($nota->fotos->count()) {
+            0 => '',
+            1 => ' con 1 foto',
+            default => ' con '.$nota->fotos->count().' fotos',
+        };
     }
 
     /** Si hay algo escrito o una foto puesta: entonces hay una nota que no puede perderse. */
     private function hayNotaPendiente(): bool
     {
-        return trim($this->notaTexto) !== '' || $this->notaFoto !== null;
+        return trim($this->notaTexto) !== '' || $this->notaFotos !== [];
     }
 
     /** Revisa la nota y deja los avisos en pantalla. False si no se puede guardar así. */
@@ -1397,15 +1456,13 @@ class Marcar extends Component
         try {
             $this->validate([
                 'notaTexto' => ['required', 'string', 'max:'.Nota::MAXIMO_TEXTO],
-                // 12 MB: lo que pesa la foto de un teléfono sin achicar, si el navegador no pudo.
-                'notaFoto' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:12288'],
+                'notaFotos' => ['array', 'max:'.Nota::MAXIMO_FOTOS],
+                'notaFotos.*' => self::REGLAS_DE_FOTO,
             ], [
                 'notaTexto.required' => 'Describe la situación o el objeto: la foto sola no dice por qué se sacó.',
                 'notaTexto.max' => 'La nota no puede pasar de '.Nota::MAXIMO_TEXTO.' caracteres.',
-                'notaFoto.image' => 'Eso no es una foto.',
-                'notaFoto.mimes' => 'La foto tiene que ser JPG, PNG o WebP.',
-                'notaFoto.max' => 'La foto pesa demasiado (máximo 12 MB).',
-            ]);
+                'notaFotos.max' => 'Una nota lleva como mucho '.Nota::MAXIMO_FOTOS.' fotos.',
+            ] + self::mensajesDeFoto('notaFotos.*'));
         } catch (ValidationException $e) {
             // Que se vea el recuadro con el aviso, aunque se hubiera cerrado.
             $this->escribiendoNota = true;
@@ -1419,7 +1476,7 @@ class Marcar extends Component
     /** @throws ValidationException */
     private function guardarLaNota(Persona $persona, ?Movimiento $movimiento): Nota
     {
-        return app(Notas::class)->anotar($persona, $this->notaTexto, $this->notaFoto, $movimiento);
+        return app(Notas::class)->anotar($persona, $this->notaTexto, $this->notaFotos, $movimiento);
     }
 
     public function render()
